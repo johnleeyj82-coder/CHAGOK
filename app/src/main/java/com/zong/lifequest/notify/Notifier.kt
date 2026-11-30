@@ -85,6 +85,26 @@ object Notifier {
         ctx.getSystemService(NotificationManager::class.java).notify(nid, n)
     }
 
+    /** 내 계좌끼리 옮긴 돈: 분류할 필요 없이 알려만 준다 (먼저 뜬 '분류할까요' 알림을 덮어쓴다) */
+    fun transfer(ctx: Context, p: Payment) {
+        val nid = payNotifId(p.id)
+        val open = openApp(ctx, nid) { it.putExtra(MainActivity.EXTRA_PAY, p.id).putExtra(MainActivity.EXTRA_FROM_NOTICE, false) }
+        val n = Notification.Builder(ctx, CH_AUTO)
+            .setSmallIcon(R.drawable.ic_stat_quest)
+            .setContentTitle("이체 ${won(p.amount)}")
+            .setContentText("${p.account} → ${p.toAccount} · 지출에서 뺐어요")
+            .setContentIntent(open)
+            .setAutoCancel(true)
+            .setTimeoutAfter(60 * 60_000L)
+            .build()
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        // 짝이 된 반대쪽 거래 알림은 지운다 (그 거래 id 는 1~600초 사이로 가깝다)
+        nm.activeNotifications.filter { it.notification.channelId == CH_PAY || it.notification.channelId == CH_AUTO }
+            .filter { it.id != nid && it.notification.`when` in (p.timeMillis - 600_000)..(p.timeMillis + 600_000) && it.notification.extras.getCharSequence(Notification.EXTRA_TITLE)?.contains(won(p.amount)) == true }
+            .forEach { nm.cancel(it.id) }
+        nm.notify(nid, n)
+    }
+
     fun income(ctx: Context, p: Payment, salary: Boolean) {
         val nid = payNotifId(p.id)
         val rec = openApp(ctx, nid) { it.putExtra(MainActivity.EXTRA_INCOME, p.id).putExtra(MainActivity.EXTRA_FROM_NOTICE, true) }

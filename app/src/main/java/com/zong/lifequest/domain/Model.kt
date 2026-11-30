@@ -78,7 +78,12 @@ data class SideQuest(
 data class LedgerCat(val name: String, val color: Long)
 
 @Serializable
-enum class PayKind { SPEND, INCOME }
+enum class PayKind {
+    SPEND,
+    INCOME,
+    /** 내 계좌끼리 옮긴 돈. 지출도 수입도 아니다 */
+    TRANSFER,
+}
 
 @Serializable
 data class Payment(
@@ -93,6 +98,14 @@ data class Payment(
     val ignored: Boolean = false,
     /** 기억해 둔 가게라서 자동으로 분류됨 */
     val auto: Boolean = false,
+    /** 돈이 빠진(지출·이체) 또는 들어온(입금) 내 계좌. 이 계좌 잔액에 이미 반영돼 있다 */
+    val account: String? = null,
+    /** 이체일 때 돈이 들어간 내 계좌 */
+    val toAccount: String? = null,
+    /** 알림에서 알아본 계좌 단서 (예: "우리 1234") */
+    val acctHint: String = "",
+    /** 알림에 찍힌 거래 후 잔액 */
+    val balanceAfter: Long? = null,
 )
 
 @Serializable
@@ -100,10 +113,25 @@ data class SplitRule(val name: String, val amount: Long, val account: String, va
 
 /** 이번 달 월급 나눠 담기 진행 상황 */
 @Serializable
-data class SplitRun(val month: String, val amount: Long, val done: List<Boolean>, val held: Boolean = false)
+data class SplitRun(
+    val month: String,
+    val amount: Long,
+    val done: List<Boolean>,
+    val held: Boolean = false,
+    /** 월급이 들어온 계좌. 옮길 때 여기서 뺀다 */
+    val from: String? = null,
+)
 
 @Serializable
-data class Account(val name: String, val bank: String, val balance: Long)
+data class Account(
+    val name: String,
+    val bank: String,
+    val balance: Long,
+    /** 알림에서 이 계좌를 알아볼 단어들 (예: "우리 1234", "토스") */
+    val hints: List<String> = emptyList(),
+    /** 알림 속 잔액으로 마지막으로 맞춘 시각 */
+    val syncedAt: Long? = null,
+)
 
 @Serializable
 enum class SoundKind { DEFAULT, FILE, SPOTIFY }

@@ -7,6 +7,10 @@ data class ParsedPay(
     val source: String,
     val kind: PayKind,
     val cancel: Boolean = false,
+    /** 계좌 단서: 결제 수단 + 끝자리 (예: "우리 1234") */
+    val acct: String = "",
+    /** 알림에 찍힌 거래 후 잔액 */
+    val balance: Long? = null,
 )
 
 /**
@@ -25,6 +29,9 @@ object PayParser {
     private val MASKED = Regex("""\S*\*\S*""")
     private val CARDNO = Regex("""\(?\d{3,4}\)?""")
     private val ARROW = Regex("""[→>|·,]""")
+    private val BALANCE = Regex("""잔액\s*[:：]?\s*₩?\s*([0-9][0-9,]*)\s*원?""")
+    private val LAST_PAREN = Regex("""\((\d{3,4})\)""")
+    private val LAST_MASK = Regex("""[0-9]*[*][0-9*\-]*?(\d{3,4})(?!\d)""")
 
     private val SPEND_WORDS = listOf("승인", "결제", "사용", "출금", "이체", "송금", "지불", "체크")
     private val INCOME_WORDS = listOf("입금", "받았", "보냄", "급여")
@@ -72,7 +79,10 @@ object PayParser {
         // 가게 이름은 본문에서 먼저 찾고, 없으면 제목에서 찾는다
         val body = text?.let { RUNNING.replace(it, " ") }.orEmpty()
         val merchant = extractMerchant(body, kind, appLabel).ifEmpty { extractMerchant(RUNNING.replace(title.orEmpty(), " "), kind, appLabel) }
-        return ParsedPay(amount, merchant, source, kind, cancel)
+        val balance = BALANCE.find(raw)?.groupValues?.get(1)?.replace(",", "")?.toLongOrNull()
+        val last = LAST_PAREN.find(raw)?.groupValues?.get(1) ?: LAST_MASK.find(raw)?.groupValues?.get(1)
+        val acct = listOfNotNull(source.takeIf { it.isNotBlank() }, last).joinToString(" ")
+        return ParsedPay(amount, merchant, source, kind, cancel, acct, balance)
     }
 
     private fun extractMerchant(src: String, kind: PayKind, appLabel: String): String {

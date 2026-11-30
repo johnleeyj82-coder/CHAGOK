@@ -38,6 +38,10 @@ import androidx.compose.ui.unit.sp
 import com.zong.lifequest.domain.Account
 import com.zong.lifequest.domain.Alarm
 import com.zong.lifequest.domain.AppState
+import com.zong.lifequest.domain.Payment
+import com.zong.lifequest.domain.saveAccounts
+import com.zong.lifequest.domain.makeTransfer
+import com.zong.lifequest.domain.setPayAccount
 import com.zong.lifequest.domain.Bal
 import com.zong.lifequest.domain.Cat
 import com.zong.lifequest.domain.LEDGER_COLORS
@@ -467,7 +471,14 @@ private fun ColumnScope.PaySheet(ui: UiState, s: AppState, id: Long, fromNotice:
     var nm by remember(id) { mutableStateOf("") }
     var col by remember(id) { mutableStateOf(LEDGER_COLORS[s.cats.size % LEDGER_COLORS.size]) }
     Title(pay.merchant, "${pay.source} · ${payTime(pay.timeMillis)}")
-    Text(won(pay.amount), style = hud(26.sp, FontWeight.Bold, C.ink))
+    Text(won(pay.amount), style = hud(26.sp, FontWeight.Bold, if (pay.kind == PayKind.TRANSFER) C.cy else C.ink))
+    if (pay.kind == PayKind.TRANSFER) {
+        Preview { Text("내 계좌끼리 옮긴 돈이에요: ${pay.account} → ${pay.toAccount}. 지출 통계에는 들어가지 않아요.", style = body(13.5.sp, color = C.soft)) }
+        Spacer(Modifier.height(12.dp))
+        ListRow("이 기록 지우기", danger = true) { ui.store.update { it.deletePay(id) }; ui.close(); ui.toast("지웠어요") }
+        return
+    }
+    AccountBlock(ui, s, pay, fromNotice)
     Spacer(Modifier.height(10.dp))
     if (s.cats.isNotEmpty()) {
         ChipRow {
@@ -506,6 +517,33 @@ private fun ColumnScope.PaySheet(ui: UiState, s: AppState, id: Long, fromNotice:
     }
 }
 
+/** 어느 계좌에서 빠졌는지(들어왔는지) 고르고, 내 계좌끼리 옮긴 돈이면 이체로 바꾼다 */
+@Composable
+private fun ColumnScope.AccountBlock(ui: UiState, s: AppState, pay: Payment, fromNotice: Boolean) {
+    if (s.accounts.isEmpty()) return
+    val income = pay.kind == PayKind.INCOME
+    var moving by remember(pay.id) { mutableStateOf(false) }
+    FieldLabel(if (income) "들어온 계좌" else "나간 계좌")
+    ChipRow {
+        for (a in s.accounts) Chip(a.name, pay.account == a.name) { ui.store.update { it.setPayAccount(pay.id, if (pay.account == a.name) null else a.name) } }
+    }
+    if (pay.balanceAfter != null) Text("알림 속 잔액 ${won(pay.balanceAfter)}", style = body(12.sp, color = C.aq), modifier = Modifier.padding(top = 6.dp))
+    Spacer(Modifier.height(8.dp))
+    if (!moving) {
+        GhostButton(if (income) "내 다른 계좌에서 옮긴 돈이에요" else "내 다른 계좌로 옮긴 돈이에요", Modifier.fillMaxWidth()) { moving = true }
+    } else {
+        FieldLabel(if (income) "어느 계좌에서 왔나요" else "어느 계좌로 갔나요")
+        ChipRow {
+            for (a in s.accounts.filter { it.name != pay.account }) Chip(a.name, false) {
+                val mine = pay.account ?: s.accounts.first().name
+                val (from, to) = if (income) a.name to mine else mine to a.name
+                ui.store.update { it.makeTransfer(pay.id, from, to, fromNotice) }
+                ui.close(); ui.toast("이체로 기록했어요: $from → $to")
+            }
+        }
+    }
+}
+
 @Composable
 private fun ColumnScope.IncomeSheet(ui: UiState, s: AppState, id: Long, fromNotice: Boolean) {
     val pay = s.pays.firstOrNull { it.id == id }
@@ -513,6 +551,7 @@ private fun ColumnScope.IncomeSheet(ui: UiState, s: AppState, id: Long, fromNoti
     val salary = s.looksLikeSalary(pay)
     Title("${won(pay.amount)} 들어왔어요", "${pay.source} · 입금 · ${payTime(pay.timeMillis)}")
     Text(pay.merchant, style = body(14.sp, color = C.soft))
+    AccountBlock(ui, s, pay, fromNotice)
     if (salary) Preview { Text("월급으로 보여요. 기록하면 생활비·주식·저축으로 나눠 담기를 시작해요.", style = body(13.5.sp, color = C.soft)) }
     Spacer(Modifier.height(16.dp))
     PressButton(if (salary) "기록하고 나눠 담기" else "기록", Modifier.fillMaxWidth(), big = true) {
@@ -631,12 +670,23 @@ private fun ColumnScope.AccountsSheet(ui: UiState, s: AppState) {
                 Field(r.balance.toString(), { v -> rows = rows.mapIndexed { j, x -> if (j == i) x.copy(balance = v.toLongOrNull() ?: 0) else x } }, number = true)
             }
         }
+        FieldLabel("알림에서 알아볼 단어", optional = true)
+        Field(
+            r.hints.joinToString(", "),
+            { v -> rows = rows.mapIndexed { j, x -> if (j == i) x.copy(hints = v.split(",").map { h -> h.trim() }.filter { h -> h.isNotEmpty() }) else x } },
+            placeholder = "예: 우리 1234, 토스",
+        )
+        r.syncedAt?.let { Text("알림 속 잔액으로 맞춤 · ${payTime(it)}", style = body(11.5.sp, color = C.aq), modifier = Modifier.padding(top = 4.dp)) }
+        Spacer(Modifier.height(10.dp))
     }
+    Text("결제·입금 알림에 이 단어가 들어 있으면 그 계좌로 기록하고, 알림에 잔액이 찍혀 있으면 잔액도 맞춰요. 결제 화면에서 계좌를 한 번 고르면 단어가 자동으로 추가돼요.", style = body(12.sp, color = C.faint))
+    Spacer(Modifier.height(10.dp))
     Spacer(Modifier.height(10.dp))
     GhostButton("+ 계좌 추가", Modifier.fillMaxWidth()) { rows = rows + Account("새 계좌", "", 0) }
     Spacer(Modifier.height(16.dp))
     PressButton("저장", Modifier.fillMaxWidth(), big = true) {
-        ui.store.update { it.copy(accounts = rows.filter { r -> r.name.isNotBlank() }) }
+        val before = s.accounts
+        ui.store.update { it.saveAccounts(before, rows) }
         ui.close(); ui.toast("저장했어요")
     }
 }

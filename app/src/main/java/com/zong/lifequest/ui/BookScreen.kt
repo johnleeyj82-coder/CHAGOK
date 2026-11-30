@@ -36,6 +36,7 @@ import com.zong.lifequest.domain.PayKind
 import com.zong.lifequest.domain.Payment
 import com.zong.lifequest.domain.SideAuto
 import com.zong.lifequest.domain.budgetBonus
+import com.zong.lifequest.domain.flows
 import com.zong.lifequest.domain.savePct
 import com.zong.lifequest.domain.millisToDay
 import com.zong.lifequest.domain.monthKey
@@ -143,10 +144,13 @@ fun BookScreen(ui: UiState, s: AppState) {
             Donut(s, month)
 
             SecHeader("계좌", "잔액 고치기") { ui.open(Sheet.Accounts) }
+            val fl = s.flows(month).associateBy { it.name }
             val accts = s.accounts.map { it.name to it.balance } + listOfNotNull(s.goal?.let { "보상 저금통" to it.saved })
             accts.chunked(2).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 8.dp)) {
                     row.forEach { (n, b) ->
+                        val f = fl[n]
+                        val synced = s.accounts.firstOrNull { it.name == n }?.syncedAt
                         Column(
                             Modifier
                                 .weight(1f)
@@ -156,19 +160,23 @@ fun BookScreen(ui: UiState, s: AppState) {
                         ) {
                             Text(n, style = body(12.sp, color = C.soft), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(won(b), style = hud(18.sp, FontWeight.Bold, if (n == "보상 저금통") C.gold else C.ink))
+                            if (f != null && (f.inn > 0 || f.out > 0)) {
+                                Text("이번 달 +${won(f.inn)} / -${won(f.out)}", style = body(11.sp, color = C.soft), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            if (synced != null) Text("알림 잔액 ${payTime(synced)}", style = body(10.5.sp, color = C.aq), maxLines = 1)
                         }
                     }
                     if (row.size == 1) Spacer(Modifier.weight(1f))
                 }
             }
 
-            val recent = s.pays.filter { it.kind == PayKind.SPEND && it.category != null && !it.ignored && monthKey(millisToDay(it.timeMillis)) == month }
+            val recent = s.pays.filter { it.category != null && !it.ignored && monthKey(millisToDay(it.timeMillis)) == month }
             if (recent.isNotEmpty()) {
-                SecHeader("최근 결제")
+                SecHeader("최근 거래", trailing = "결제 · 입금 · 이체")
                 Panel(pad = PaddingValues(horizontal = 14.dp, vertical = 4.dp)) {
                     recent.take(40).forEachIndexed { i, x ->
                         if (i > 0) Divider()
-                        PayRow(s, x) { ui.open(Sheet.Pay(x.id, false)) }
+                        PayRow(s, x) { ui.open(if (x.kind == PayKind.INCOME) Sheet.Income(x.id, false) else Sheet.Pay(x.id, false)) }
                     }
                 }
             }
@@ -238,32 +246,40 @@ fun PayRow(s: AppState, p: Payment, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
-            Modifier.size(36.dp).clip(CircleShape).background(if (cat != null) Color(cat.color) else if (p.kind == PayKind.INCOME) C.aq else C.pn2),
+            Modifier.size(36.dp).clip(CircleShape).background(
+                when {
+                    p.kind == PayKind.TRANSFER -> C.cy
+                    cat != null -> Color(cat.color)
+                    p.kind == PayKind.INCOME -> C.aq
+                    else -> C.pn2
+                },
+            ),
             contentAlignment = Alignment.Center,
         ) {
             Text(
-                if (p.kind == PayKind.INCOME) "+" else cat?.name?.take(1) ?: "?",
-                style = body(14.sp, FontWeight.Bold, if (cat != null || p.kind == PayKind.INCOME) C.bg else C.soft),
+                when (p.kind) { PayKind.INCOME -> "+"; PayKind.TRANSFER -> "⇄"; else -> cat?.name?.take(1) ?: "?" },
+                style = body(14.sp, FontWeight.Bold, if (cat != null || p.kind != PayKind.SPEND) C.bg else C.soft),
             )
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(p.merchant, style = body(14.5.sp, FontWeight.Medium, C.ink), maxLines = 1, overflow = TextOverflow.Ellipsis)
             val state = when {
+                p.kind == PayKind.TRANSFER -> "이체 · ${p.account ?: "?"} → ${p.toAccount ?: "?"}"
                 p.category != null -> p.category + if (p.auto) " · 자동" else ""
                 p.held -> "보류"
                 p.kind == PayKind.INCOME -> "눌러서 확인"
                 else -> "눌러서 분류"
             }
             Text(
-                "$state · ${p.source} · ${payTime(p.timeMillis)}",
+                listOfNotNull(state, p.account?.takeIf { p.kind != PayKind.TRANSFER }, payTime(p.timeMillis)).joinToString(" · "),
                 style = body(12.sp, color = if (p.category == null) C.red else C.soft),
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
         Text(
-            (if (p.kind == PayKind.INCOME) "+" else "-") + won(p.amount),
-            style = hud(15.sp, FontWeight.SemiBold, if (p.kind == PayKind.INCOME) C.aq else C.ink),
+            when (p.kind) { PayKind.INCOME -> "+"; PayKind.TRANSFER -> ""; else -> "-" } + won(p.amount),
+            style = hud(15.sp, FontWeight.SemiBold, when (p.kind) { PayKind.INCOME -> C.aq; PayKind.TRANSFER -> C.cy; else -> C.ink }),
         )
     }
 }

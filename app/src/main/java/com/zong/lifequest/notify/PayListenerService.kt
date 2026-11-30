@@ -42,6 +42,11 @@ class PayListenerService : NotificationListenerService() {
         val now = System.currentTimeMillis()
         val outcome = store.updateWith { it.receive(parsed, now, now) }
         store.flush()
+        if (outcome == PayOutcome.TRANSFER) {
+            val t = store.value.pays.filter { it.kind == com.zong.lifequest.domain.PayKind.TRANSFER }.maxByOrNull { it.timeMillis } ?: return
+            Notifier.transfer(this, t)
+            return
+        }
         val pay = store.value.pays.firstOrNull { it.id == now } ?: return
         when (outcome) {
             PayOutcome.NEW -> Notifier.payNew(this, pay)

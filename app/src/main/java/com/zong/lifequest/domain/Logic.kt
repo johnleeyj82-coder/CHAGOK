@@ -376,11 +376,48 @@ fun AppState.checkSide(id: Int): Pair<AppState, Int> {
 
 // ───────────────────────── 가계부 ─────────────────────────
 
-enum class PayOutcome { NEW, AUTO, DUPLICATE, CANCELLED, INCOME, IGNORED_INPUT }
+enum class PayOutcome { NEW, AUTO, DUPLICATE, CANCELLED, INCOME, TRANSFER, IGNORED_INPUT }
+
+/** 알림 단서로 내 계좌 찾기 (계좌의 '알림 단어'가 단서에 들어 있으면) */
+fun AppState.matchAccount(hint: String, source: String = ""): Account? {
+    val text = "$hint $source".lowercase()
+    if (text.isBlank()) return null
+    return accounts
+        .flatMap { a -> a.hints.filter { it.isNotBlank() }.map { h -> a to h.lowercase() } }
+        .filter { (_, h) -> h.split(' ').filter { it.isNotBlank() }.all { text.contains(it) } }
+        .maxByOrNull { (_, h) -> h.length }?.first
+}
+
+/** 계좌 잔액 옮기기 */
+fun AppState.moveAcct(name: String?, delta: Long): AppState {
+    if (name == null || delta == 0L) return this
+    return copy(accounts = accounts.map { if (it.name == name) it.copy(balance = it.balance + delta) else it })
+}
+
+/** 결제 하나가 계좌 잔액에 주는 영향. sign = 1 반영, -1 되돌리기 */
+fun AppState.applyPay(p: Payment, sign: Int): AppState {
+    if (p.ignored) return this
+    val a = p.amount * sign
+    return when (p.kind) {
+        PayKind.SPEND -> moveAcct(p.account, -a)
+        PayKind.INCOME -> moveAcct(p.account, a)
+        PayKind.TRANSFER -> moveAcct(p.account, -a).moveAcct(p.toAccount, a)
+    }
+}
+
+/** 알림 속 잔액으로 계좌를 맞춘다 (나중에 토스 등 잔액 알림도 이 길로 들어온다) */
+fun AppState.syncBalance(account: String?, balance: Long?, nowMillis: Long): AppState {
+    if (account == null || balance == null) return this
+    return copy(accounts = accounts.map { if (it.name == account) it.copy(balance = balance, syncedAt = nowMillis) else it })
+}
+
+private fun AppState.livingAccount(): String? = split.firstOrNull()?.account?.takeIf { n -> accounts.any { it.name == n } }
 
 /**
  * 알림에서 읽은 결제·입금을 받는다.
  * 같은 금액이 2분 안에 또 오면 하나로 합치고, '취소'는 원래 결제를 찾아 지운다.
+ * 어느 계좌인지 알아보면 그 계좌 잔액을 움직이고, 알림에 잔액이 있으면 그 값으로 맞춘다.
+ * 내 계좌에서 빠진 돈과 다른 내 계좌로 들어온 돈이 10분 안에 같은 금액이면 이체로 합친다.
  */
 fun AppState.receive(p: ParsedPay, nowMillis: Long, id: Long = nowMillis): Pair<AppState, PayOutcome> {
     if (p.amount <= 0) return this to PayOutcome.IGNORED_INPUT
@@ -389,32 +426,93 @@ fun AppState.receive(p: ParsedPay, nowMillis: Long, id: Long = nowMillis): Pair<
             .filter { p.merchant.isBlank() || it.merchant == p.merchant || it.merchant.contains(p.merchant) || p.merchant.contains(it.merchant) }
             .maxByOrNull { it.timeMillis }
             ?: return this to PayOutcome.IGNORED_INPUT
-        return copy(pays = pays.filterNot { it.id == orig.id }).adjustLiving(orig.amount) to PayOutcome.CANCELLED
+        return copy(pays = pays.filterNot { it.id == orig.id }).applyPay(orig, -1) to PayOutcome.CANCELLED
     }
-    val dup = pays.any { it.amount == p.amount && it.kind == p.kind && kotlin.math.abs(it.timeMillis - nowMillis) <= 120_000 }
+    val dup = pays.any { it.amount == p.amount && it.kind == p.kind && it.acctHint == p.acct && kotlin.math.abs(it.timeMillis - nowMillis) <= 120_000 }
     if (dup) return this to PayOutcome.DUPLICATE
 
     var s = this
     if (s.quickDay != s.today) s = s.copy(quickDay = s.today, quickN = 0, quickOk = 0)
+    val matched = s.matchAccount(p.acct, p.source)?.name
 
     if (p.kind == PayKind.INCOME) {
-        val pay = Payment(id, p.merchant.ifBlank { "입금" }, p.amount, p.source, nowMillis, PayKind.INCOME)
-        s = s.copy(pays = listOf(pay) + s.pays, quickN = s.quickN + 1)
-        return s to PayOutcome.INCOME
+        val pay = Payment(id, p.merchant.ifBlank { "입금" }, p.amount, p.source, nowMillis, PayKind.INCOME,
+            account = matched, acctHint = p.acct, balanceAfter = p.balance)
+        s = s.copy(pays = listOf(pay) + s.pays, quickN = s.quickN + 1).applyPay(pay, 1).syncBalance(matched, p.balance, nowMillis)
+        val t = s.pairTransfer(pay)
+        return if (t != null) t to PayOutcome.TRANSFER else s to PayOutcome.INCOME
     }
 
     val known = memory[p.merchant]
     val pay = Payment(id, p.merchant.ifBlank { "알 수 없는 가게" }, p.amount, p.source, nowMillis, PayKind.SPEND,
-        category = known, auto = known != null)
-    s = s.copy(pays = listOf(pay) + s.pays, quickN = s.quickN + 1).adjustLiving(-p.amount)
+        category = known, auto = known != null, account = matched ?: s.livingAccount(), acctHint = p.acct, balanceAfter = p.balance)
+    s = s.copy(pays = listOf(pay) + s.pays, quickN = s.quickN + 1).applyPay(pay, 1).syncBalance(matched, p.balance, nowMillis)
+    if (matched != null) s.pairTransfer(pay)?.let { return it to PayOutcome.TRANSFER }
     if (known != null) s = s.copy(quickOk = s.quickOk + 1)
     return s to (if (known != null) PayOutcome.AUTO else PayOutcome.NEW)
 }
 
+/** 방금 들어온 거래와 짝이 맞는 반대쪽 거래(다른 내 계좌, 같은 금액, 10분 안)가 있으면 이체 하나로 합친다 */
+private fun AppState.pairTransfer(x: Payment): AppState? {
+    if (x.account == null || matchAccount(x.acctHint, x.source) == null) return null
+    val want = if (x.kind == PayKind.SPEND) PayKind.INCOME else PayKind.SPEND
+    val y = pays.firstOrNull { o ->
+        o.id != x.id && o.kind == want && !o.ignored && o.amount == x.amount && o.account != null && o.account != x.account &&
+            kotlin.math.abs(o.timeMillis - x.timeMillis) <= 600_000 && matchAccount(o.acctHint, o.source) != null
+    } ?: return null
+    val out = if (x.kind == PayKind.SPEND) x else y
+    val inn = if (x.kind == PayKind.SPEND) y else x
+    val t = out.copy(kind = PayKind.TRANSFER, toAccount = inn.account, merchant = "${out.account} → ${inn.account}", category = "이체", held = false, auto = true)
+    // 잔액은 양쪽 거래로 이미 맞춰져 있으니 목록만 합친다
+    return copy(
+        pays = pays.filterNot { it.id == inn.id }.map { if (it.id == out.id) t else it },
+        quickOk = min(quickN, quickOk + 1),
+    ).autoSplit(t)
+}
+
+/** 월급 나눠 담기 중이면, 규칙과 같은 금액·계좌로 옮긴 이체를 '옮겼어요'로 자동 체크한다 (잔액은 이미 반영됨) */
+fun AppState.autoSplit(t: Payment): AppState {
+    val run = splitRun ?: return this
+    val i = split.indices.firstOrNull { j -> !run.done.getOrElse(j) { true } && split[j].amount == t.amount && split[j].account == t.toAccount } ?: return this
+    val (s, _) = splitMove(i, moveMoney = false)
+    return s.copy(inbox = s.inbox + "${split[i].name} ${won(t.amount)} 이체를 알아보고 나눠 담기를 체크했어요")
+}
+
 /** 생활비 통장 잔액을 함께 움직인다 */
-fun AppState.adjustLiving(delta: Long): AppState {
-    val acct = split.firstOrNull()?.account ?: return this
-    return copy(accounts = accounts.map { if (it.name == acct) it.copy(balance = it.balance + delta) else it })
+fun AppState.adjustLiving(delta: Long): AppState = moveAcct(livingAccount() ?: split.firstOrNull()?.account, delta)
+
+/** 계좌 단서를 그 계좌의 알림 단어로 기억한다 (다른 계좌에 있던 같은 단어는 뺀다) */
+private fun AppState.learnHint(account: String, hint: String): AppState {
+    val h = hint.trim()
+    if (h.isEmpty()) return this
+    return copy(accounts = accounts.map { a ->
+        when {
+            a.name == account && h !in a.hints -> a.copy(hints = a.hints + h)
+            a.name != account && h in a.hints -> a.copy(hints = a.hints - h)
+            else -> a
+        }
+    })
+}
+
+/** 결제·입금의 계좌를 직접 고른다. 잔액을 옮기고, 알림 단서를 그 계좌로 기억한다 */
+fun AppState.setPayAccount(payId: Long, account: String?): AppState {
+    val p = pays.firstOrNull { it.id == payId } ?: return this
+    val np = p.copy(account = account)
+    var s = applyPay(p, -1).copy(pays = pays.map { if (it.id == payId) np else it }).applyPay(np, 1)
+    if (account != null) s = s.learnHint(account, p.acctHint.ifBlank { p.source })
+    return s
+}
+
+/** 내 계좌끼리 옮긴 돈으로 바꾼다. 지출·수입 통계에서 빠진다 */
+fun AppState.makeTransfer(payId: Long, from: String, to: String, fromNotice: Boolean = false): AppState {
+    val p = pays.firstOrNull { it.id == payId } ?: return this
+    if (from == to) return this
+    val wasPending = p.category == null || p.held
+    val np = p.copy(kind = PayKind.TRANSFER, account = from, toAccount = to, category = "이체", held = false, ignored = false, auto = false)
+    var s = applyPay(p, -1).copy(pays = pays.map { if (it.id == payId) np else it }).applyPay(np, 1)
+    val mine = if (p.kind == PayKind.INCOME) to else from
+    s = s.learnHint(mine, p.acctHint.ifBlank { p.source }).autoSplit(np)
+    return if (wasPending && (fromNotice || p.held)) s.markQuick(true) else s
 }
 
 private fun AppState.markQuick(fromNotice: Boolean): AppState =
@@ -439,23 +537,44 @@ fun AppState.hold(payId: Long): AppState = copy(pays = pays.map { if (it.id == p
 fun AppState.ignore(payId: Long, fromNotice: Boolean): AppState {
     val p = pays.firstOrNull { it.id == payId } ?: return this
     if (p.ignored) return this
-    var s = copy(pays = pays.map { if (it.id == payId) it.copy(ignored = true, held = false) else it })
-    if (p.kind == PayKind.SPEND) s = s.adjustLiving(p.amount)
+    val s = applyPay(p, -1).copy(pays = pays.map { if (it.id == payId) it.copy(ignored = true, held = false) else it })
     return s.markQuick(fromNotice || p.held)
 }
 
 fun AppState.deletePay(payId: Long): AppState {
     val p = pays.firstOrNull { it.id == payId } ?: return this
-    var s = copy(pays = pays.filterNot { it.id == payId })
-    if (p.kind == PayKind.SPEND && !p.ignored) s = s.adjustLiving(p.amount)
+    return applyPay(p, -1).copy(pays = pays.filterNot { it.id == payId })
+}
+
+fun AppState.addManualPay(merchant: String, amount: Long, cat: String?, nowMillis: Long, account: String? = null): AppState {
+    val pay = Payment(nowMillis, merchant.ifBlank { "직접 입력" }, amount, "직접 입력", nowMillis, PayKind.SPEND, category = cat,
+        account = account ?: livingAccount())
+    var s = copy(pays = listOf(pay) + pays).applyPay(pay, 1)
+    if (cat != null && s.cats.none { it.name == cat }) s = s.copy(cats = s.cats + LedgerCat(cat, LEDGER_COLORS[s.cats.size % LEDGER_COLORS.size]))
     return s
 }
 
-fun AppState.addManualPay(merchant: String, amount: Long, cat: String?, nowMillis: Long): AppState {
-    val pay = Payment(nowMillis, merchant.ifBlank { "직접 입력" }, amount, "직접 입력", nowMillis, PayKind.SPEND, category = cat)
-    var s = copy(pays = listOf(pay) + pays).adjustLiving(-amount)
-    if (cat != null && s.cats.none { it.name == cat }) s = s.copy(cats = s.cats + LedgerCat(cat, LEDGER_COLORS[s.cats.size % LEDGER_COLORS.size]))
-    return s
+/** 계좌 목록 저장. 이름을 바꾼 계좌는 결제 기록과 월급 나누기 규칙에서도 바꾼다 */
+fun AppState.saveAccounts(before: List<Account>, after: List<Account>): AppState {
+    val ren = before.zip(after).filter { (a, b) -> a.name != b.name && b.name.isNotBlank() }.associate { (a, b) -> a.name to b.name.trim() }
+    fun r(n: String?) = n?.let { ren[it] ?: it }
+    return copy(
+        accounts = after.filter { it.name.isNotBlank() }.map { it.copy(name = it.name.trim()) },
+        pays = pays.map { if (it.account in ren || it.toAccount in ren) it.copy(account = r(it.account), toAccount = r(it.toAccount)) else it },
+        split = split.map { it.copy(account = r(it.account)!!) },
+    )
+}
+
+/** 이번 달 계좌별 들어오고 나간 돈 (이체 포함) */
+data class AcctFlow(val name: String, val out: Long, val inn: Long)
+
+fun AppState.flows(month: String): List<AcctFlow> {
+    val ps = pays.filter { !it.ignored && monthKey(millisToDay(it.timeMillis)) == month }
+    return accounts.map { a ->
+        val out = ps.filter { (it.kind == PayKind.SPEND || it.kind == PayKind.TRANSFER) && it.account == a.name }.sumOf { it.amount }
+        val inn = ps.filter { (it.kind == PayKind.INCOME && it.account == a.name) || (it.kind == PayKind.TRANSFER && it.toAccount == a.name) }.sumOf { it.amount }
+        AcctFlow(a.name, out, inn)
+    }
 }
 
 fun AppState.pending(): List<Payment> = pays.filter { it.kind == PayKind.SPEND && it.category == null && !it.ignored }
@@ -471,22 +590,25 @@ fun AppState.recordIncome(payId: Long, fromNotice: Boolean): AppState {
     val p = pays.firstOrNull { it.id == payId } ?: return this
     var s = copy(pays = pays.map { if (it.id == payId) it.copy(category = if (looksLikeSalary(it)) "월급" else "입금", held = false) else it })
     s = s.markQuick(fromNotice || p.held)
-    if (looksLikeSalary(p)) s = s.startSplit(p.amount, millisToDay(p.timeMillis))
+    if (looksLikeSalary(p)) s = s.startSplit(p.amount, millisToDay(p.timeMillis), p.account)
     return s
 }
 
-fun AppState.startSplit(amount: Long, day: Long): AppState =
-    copy(splitRun = SplitRun(monthKey(day), amount, split.map { false }))
+fun AppState.startSplit(amount: Long, day: Long, from: String? = null): AppState =
+    copy(splitRun = SplitRun(monthKey(day), amount, split.map { false }, from = from))
 
 /** 나눠 담기에서 '옮겼어요' 하나. 다 옮기면 서브퀘스트 보상. 돌려주는 Int 는 레벨업 수(-1 이면 아직 덜 옮김) */
-fun AppState.splitMove(i: Int): Pair<AppState, Int> {
+fun AppState.splitMove(i: Int, moveMoney: Boolean = true): Pair<AppState, Int> {
     val run = splitRun ?: return this to -1
     if (i !in run.done.indices || run.done[i]) return this to -1
     val rule = split.getOrNull(i) ?: return this to -1
     var s = copy(splitRun = run.copy(done = run.done.mapIndexed { j, b -> b || j == i }, held = false))
-    s = s.copy(accounts = if (s.accounts.any { it.name == rule.account })
-        s.accounts.map { if (it.name == rule.account) it.copy(balance = it.balance + rule.amount) else it }
-    else s.accounts + Account(rule.account, "", rule.amount))
+    if (moveMoney) {
+        s = s.copy(accounts = if (s.accounts.any { it.name == rule.account })
+            s.accounts.map { if (it.name == rule.account) it.copy(balance = it.balance + rule.amount) else it }
+        else s.accounts + Account(rule.account, "", rule.amount))
+        if (run.from != null && run.from != rule.account) s = s.moveAcct(run.from, -rule.amount)
+    }
     if (i == 0) s = s.copy(budget = rule.amount)
     val finished = s.splitRun!!.done.all { it }
     if (!finished) return s to -1
