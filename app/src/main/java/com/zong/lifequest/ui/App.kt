@@ -92,6 +92,7 @@ sealed interface Sheet {
     data object Credits : Sheet
     data class Report(val weekStart: Long) : Sheet
     data object SaveGoal : Sheet
+    data class Spend(val month: Boolean, val offset: Int) : Sheet
 }
 
 class UiState(val store: Store) {

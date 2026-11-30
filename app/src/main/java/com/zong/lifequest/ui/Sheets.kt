@@ -125,6 +125,7 @@ fun SheetContent(ui: UiState, s: AppState, sh: Sheet) {
             Sheet.Credits -> CreditsSheet()
             is Sheet.Report -> ReportSheet(ui, s, sh.weekStart)
             Sheet.SaveGoal -> SaveGoalSheet(ui, s)
+            is Sheet.Spend -> SpendSheet(ui, s, sh.month, sh.offset)
         }
     }
 }

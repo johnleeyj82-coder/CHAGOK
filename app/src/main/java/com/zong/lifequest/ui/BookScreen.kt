@@ -140,6 +140,9 @@ fun BookScreen(ui: UiState, s: AppState) {
                 }
             }
 
+            SecHeader("소비 분석")
+            SpendCard(ui, s)
+
             SecHeader("분류별 지출", "분류 관리") { ui.open(Sheet.Cats) }
             Donut(s, month)
 
