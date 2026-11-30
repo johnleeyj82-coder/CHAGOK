@@ -617,6 +617,17 @@ fun AppState.switchKind(payId: Long): AppState {
     return applyPay(p, -1).copy(pays = pays.map { if (it.id == payId) np else it }).applyPay(np, 1)
 }
 
+/** 거래 이름과 금액 고치기. 계좌 잔액도 바뀐 금액으로 다시 맞춘다 */
+fun AppState.editPay(payId: Long, merchant: String, amount: Long): AppState {
+    val p = pays.firstOrNull { it.id == payId } ?: return this
+    if (amount <= 0) return this
+    val np = p.copy(merchant = merchant.trim().ifEmpty { p.merchant }, amount = amount)
+    var s = applyPay(p, -1).copy(pays = pays.map { if (it.id == payId) np else it }).applyPay(np, 1)
+    // 이름을 바꾸면 분류 기억도 새 이름으로
+    if (np.merchant != p.merchant && np.category != null && np.kind == PayKind.SPEND) s = s.copy(memory = s.memory + (np.merchant to np.category))
+    return s
+}
+
 /** 직접 적는 수입 (현금으로 받은 돈 등) */
 fun AppState.addManualIncome(from: String, amount: Long, nowMillis: Long, account: String?): AppState {
     val pay = Payment(nowMillis, from.ifBlank { "직접 입력" }, amount, "직접 입력", nowMillis, PayKind.INCOME, category = "입금",

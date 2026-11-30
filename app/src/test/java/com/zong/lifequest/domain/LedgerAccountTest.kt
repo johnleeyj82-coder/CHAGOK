@@ -119,4 +119,13 @@ class LedgerAccountTest {
         assertEquals(50_000, s.accounts.first { it.name == "적금" }.balance)
         assertEquals(PayKind.INCOME, s.pays.first().kind)
     }
+
+    @Test fun editNameAndAmount() {
+        var s = st().receive(ParsedPay(10_000, "알수없음", "우리은행", PayKind.SPEND, acct = "우리 1234"), now).first
+        val id = s.pays.first().id
+        s = s.editPay(id, "동네 마트", 12_500)
+        assertEquals("동네 마트", s.pays.first().merchant)
+        assertEquals(12_500, s.pays.first().amount)
+        assertEquals(287_500, s.accounts.first { it.name == "생활비 통장" }.balance)
+    }
 }

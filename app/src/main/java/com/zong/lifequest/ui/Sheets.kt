@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.sp
 import com.zong.lifequest.domain.Account
 import com.zong.lifequest.domain.Alarm
 import com.zong.lifequest.domain.AppState
+import com.zong.lifequest.domain.editPay
 import com.zong.lifequest.domain.addManualIncome
 import com.zong.lifequest.domain.switchKind
 import com.zong.lifequest.domain.PayAlert
@@ -496,10 +497,12 @@ private fun ColumnScope.PaySheet(ui: UiState, s: AppState, id: Long, fromNotice:
     Text(won(pay.amount), style = hud(26.sp, FontWeight.Bold, if (pay.kind == PayKind.TRANSFER) C.cy else C.ink))
     if (pay.kind == PayKind.TRANSFER) {
         Preview { Text("내 계좌끼리 옮긴 돈이에요: ${pay.account} → ${pay.toAccount}. 지출 통계에는 들어가지 않아요.", style = body(13.5.sp, color = C.soft)) }
+        EditPayBox(ui, pay)
         Spacer(Modifier.height(12.dp))
         ListRow("이 기록 지우기", danger = true) { ui.store.update { it.deletePay(id) }; ui.close(); ui.toast("지웠어요") }
         return
     }
+    EditPayBox(ui, pay)
     KindSwitch(ui, pay, fromNotice)
     AccountBlock(ui, s, pay, fromNotice)
     Spacer(Modifier.height(10.dp))
@@ -540,6 +543,31 @@ private fun ColumnScope.PaySheet(ui: UiState, s: AppState, id: Long, fromNotice:
         Spacer(Modifier.height(12.dp))
         ListRow("이 기록 지우기", danger = true) { ui.store.update { it.deletePay(id) }; ui.close(); ui.toast("지웠어요") }
     }
+}
+
+/** 거래 이름·금액 고치기 (접어 두었다가 펼쳐서 고친다) */
+@Composable
+private fun ColumnScope.EditPayBox(ui: UiState, pay: Payment) {
+    var open by remember(pay.id) { mutableStateOf(false) }
+    var name by remember(pay.id) { mutableStateOf(pay.merchant) }
+    var amt by remember(pay.id) { mutableStateOf(pay.amount.toString()) }
+    if (!open) {
+        Text("이름·금액 고치기 ›", style = body(13.sp, FontWeight.Bold, C.cy), modifier = Modifier.padding(vertical = 6.dp).press { open = true })
+        return
+    }
+    FieldLabel("거래 이름")
+    Field(name, { name = it })
+    FieldLabel("금액(원)")
+    Field(amt, { amt = it.filter { c -> c.isDigit() } }, number = true)
+    Spacer(Modifier.height(8.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        GhostButton("취소", Modifier.weight(1f)) { open = false; name = pay.merchant; amt = pay.amount.toString() }
+        PressButton("고치기", Modifier.weight(1f), enabled = (amt.toLongOrNull() ?: 0) > 0 && name.isNotBlank()) {
+            ui.store.update { it.editPay(pay.id, name, amt.toLong()) }
+            open = false; ui.toast("고쳤어요")
+        }
+    }
+    Spacer(Modifier.height(8.dp))
 }
 
 /** 지출 ↔ 수입 바꾸기 (알림이 반대로 읽혔을 때) */
@@ -587,7 +615,7 @@ private fun ColumnScope.IncomeSheet(ui: UiState, s: AppState, id: Long, fromNoti
     val salary = s.looksLikeSalary(pay)
     Title("${won(pay.amount)} 들어왔어요", "${pay.source} · 입금 · ${payTime(pay.timeMillis)}")
     Text(pay.merchant, style = body(14.sp, color = C.soft))
-    Spacer(Modifier.height(8.dp))
+    EditPayBox(ui, pay)
     KindSwitch(ui, pay, fromNotice)
     AccountBlock(ui, s, pay, fromNotice)
     if (salary) Preview { Text("월급으로 보여요. 기록하면 생활비·주식·저축으로 나눠 담기를 시작해요.", style = body(13.5.sp, color = C.soft)) }
