@@ -22,6 +22,15 @@
 2. `.github/workflows/build.yml`이 자동으로 돌아서 테스트와 APK 빌드를 합니다.
 3. 저장소의 `Actions` 탭 → 최근 실행 → 아래 `Artifacts`의 `LifeQuest-apk`를 받아 폰에서 설치합니다 (출처를 알 수 없는 앱 설치 허용 필요).
 
+## 자동 업데이트 (한 번만 설정)
+
+1. 저장소 Settings → Secrets and variables → Actions에 두 값을 등록합니다: `KEYSTORE_B64`, `KEYSTORE_PASS` (서명 키. 매번 같은 키로 서명해야 덮어쓰기 업데이트가 됩니다)
+2. 그 뒤로는 코드를 올릴 때마다 Actions가 APK를 만들고 **Releases**에 `v0.1.빌드번호`로 올립니다.
+3. 폰에 [Obtainium](https://github.com/ImranR98/Obtainium)을 설치하고 이 저장소 주소를 추가합니다. 비공개 저장소라서 Obtainium 설정에 GitHub 토큰(이 저장소 Contents 읽기 권한)을 넣어야 합니다.
+4. Obtainium이 새 릴리스를 알아보고 알림을 주면 한 번 눌러 업데이트합니다. 안드로이드 정책상 설치 확인 한 번은 꼭 거칩니다.
+
+키를 바꾸기 전에 설치한 앱은 서명이 달라서 한 번은 지우고 다시 설치해야 합니다. 지우기 전에 내 정보 → 백업 내보내기를 해 두세요.
+
 ## 처음 켰을 때 할 일
 
 앱의 **알람 탭 아래 점검 목록**에서 빨간 항목을 눌러 켜 주세요.

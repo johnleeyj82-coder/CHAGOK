@@ -13,15 +13,33 @@ android {
         applicationId = "com.zong.lifequest"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        // GitHub Actions 빌드 번호를 버전으로 써서, 새 빌드가 항상 '업데이트'로 설치되게 한다
+        val run = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
+        versionCode = run
+        versionName = "0.1.$run"
+    }
+
+    // 업데이트 설치가 되려면 매번 같은 키로 서명해야 한다.
+    // KEYSTORE_FILE / KEYSTORE_PASS 가 있으면 그 키를 쓰고, 없으면 기본 디버그 키를 쓴다.
+    val ksFile = System.getenv("KEYSTORE_FILE")?.let { file(it) }?.takeIf { it.exists() }
+    signingConfigs {
+        if (ksFile != null) {
+            create("fixed") {
+                storeFile = ksFile
+                storePassword = System.getenv("KEYSTORE_PASS")
+                keyAlias = System.getenv("KEYSTORE_ALIAS") ?: "lifequest"
+                keyPassword = System.getenv("KEYSTORE_PASS")
+            }
+        }
     }
 
     buildTypes {
+        debug {
+            if (ksFile != null) signingConfig = signingConfigs.getByName("fixed")
+        }
         release {
             isMinifyEnabled = false
-            // 개인용이라 디버그 키로 서명해서 바로 설치할 수 있게 둔다
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (ksFile != null) signingConfigs.getByName("fixed") else signingConfigs.getByName("debug")
         }
     }
     compileOptions {
