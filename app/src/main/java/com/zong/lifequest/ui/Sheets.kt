@@ -826,7 +826,7 @@ private fun SettingToggle(title: String, sub: String, on: Boolean, onClick: () -
 private fun ColumnScope.CreditsSheet() {
     Title("만든 사람·출처")
     Text(
-        "Life Quest · 나 혼자 쓰는 자기관리 앱\n\n" +
+        "차곡 CHAGOK · 나 혼자 쓰는 자기관리 앱\n\n" +
             "글꼴: Chakra Petch (Copyright 2018 The Chakra Petch Project Authors, SIL Open Font License 1.1)\n\n" +
             "효과음: Oculus Audio Pack 01 (Meta, CC BY 4.0)\n\n" +
             "날씨: Open-Meteo.com (CC BY 4.0)",

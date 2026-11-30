@@ -3,4 +3,5 @@
     <color name="space">#FF0A0E13</color>
     <color name="hull">#FF121820</color>
     <color name="amber">#FFFFA940</color>
+    <color name="icon_bg">#FF0C1722</color>
 </resources>

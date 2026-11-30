@@ -12,16 +12,19 @@ data class UpdateInfo(val code: Int, val name: String, val url: String)
  * 실패하면 조용히 null. 저장소가 비공개면 404 라서 null 이 된다.
  */
 object Updater {
-    const val REPO = "johnleeyj82-coder/life-quest"
-    const val PAGE = "https://github.com/$REPO/releases/latest"
+    /** 저장소 이름을 바꿔도 찾을 수 있게 새 이름부터 차례로 본다 (GitHub 은 옛 이름을 새 이름으로 이어 준다) */
+    val REPOS = listOf("johnleeyj82-coder/chagok", "johnleeyj82-coder/life-quest")
+    val PAGE = "https://github.com/${REPOS.first()}/releases/latest"
     val OBTAINIUM = listOf("dev.imranr.obtainium", "dev.imranr.obtainium.fdroid")
 
-    fun latest(): UpdateInfo? = runCatching {
-        val c = URL("https://api.github.com/repos/$REPO/releases/latest").openConnection() as HttpURLConnection
+    fun latest(): UpdateInfo? = REPOS.firstNotNullOfOrNull { latest(it) }
+
+    private fun latest(repo: String): UpdateInfo? = runCatching {
+        val c = URL("https://api.github.com/repos/$repo/releases/latest").openConnection() as HttpURLConnection
         c.connectTimeout = 8000
         c.readTimeout = 8000
         c.setRequestProperty("Accept", "application/vnd.github+json")
-        c.setRequestProperty("User-Agent", "LifeQuest-app")
+        c.setRequestProperty("User-Agent", "Chagok-app")
         try {
             if (c.responseCode != 200) return null
             val j = JSONObject(c.inputStream.bufferedReader().readText())

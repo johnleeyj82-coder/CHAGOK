@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "LifeQuest"
+rootProject.name = "Chagok"
 include(":app")

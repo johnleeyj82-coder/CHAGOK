@@ -166,7 +166,7 @@ class MainActivity : ComponentActivity() {
     private fun firstRun() {
         if (store.value.settings.onboarded) return
         store.update { it.copy(settings = it.settings.copy(onboarded = true), inbox = it.inbox + listOf(
-            "Life Quest에 오신 걸 환영해요. 예시 퀘스트와 목표가 들어 있어요",
+            "차곡에 오신 걸 환영해요. 예시 퀘스트와 목표가 들어 있어요",
             "알람 탭 아래 점검 목록에서 권한을 켜 두면 알람이 꼭 울려요",
         )) }
         if (Build.VERSION.SDK_INT >= 33) permLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -250,7 +250,7 @@ class MainActivity : ComponentActivity() {
 
         override fun openNotifListenerSettings() {
             runCatching { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
-            Toast.makeText(this@MainActivity, "목록에서 Life Quest를 켜 주세요", Toast.LENGTH_LONG).show()
+            Toast.makeText(this@MainActivity, "목록에서 차곡을 켜 주세요", Toast.LENGTH_LONG).show()
         }
 
         override fun openExactAlarmSettings() {

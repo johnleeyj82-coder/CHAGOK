@@ -35,11 +35,11 @@ jobs:
           KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
         run: ./gradlew --no-daemon :app:assembleDebug
       - name: Rename APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk "LifeQuest-0.1.${{ github.run_number }}.apk"
+        run: cp app/build/outputs/apk/debug/app-debug.apk "Chagok-0.1.${{ github.run_number }}.apk"
       - uses: actions/upload-artifact@v4
         with:
-          name: LifeQuest-apk
-          path: LifeQuest-0.1.${{ github.run_number }}.apk
+          name: Chagok-apk
+          path: Chagok-0.1.${{ github.run_number }}.apk
       # 릴리스로도 올려 두면 Obtainium 같은 업데이트 앱이 새 버전을 알아보고 설치해 준다
       - name: Release
         if: ${{ env.KEYSTORE_FILE != '' }}
@@ -48,6 +48,6 @@ jobs:
           MSG: ${{ github.event.head_commit.message }}
         run: |
           printf '%s\n' "$MSG" > notes.txt
-          gh release create "v0.1.${{ github.run_number }}" "LifeQuest-0.1.${{ github.run_number }}.apk" \
-            --title "LifeQuest 0.1.${{ github.run_number }}" \
+          gh release create "v0.1.${{ github.run_number }}" "Chagok-0.1.${{ github.run_number }}.apk" \
+            --title "차곡 0.1.${{ github.run_number }}" \
             --notes-file notes.txt --target "${{ github.sha }}"
