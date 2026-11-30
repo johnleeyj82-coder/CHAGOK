@@ -120,6 +120,24 @@ class MainActivity : ComponentActivity() {
         store.tick()
         ui.resumeTick++
         AlarmScheduler.scheduleReminder(this)
+        checkUpdate()
+    }
+
+    private var lastUpdateCheck = 0L
+
+    /** 앱을 열 때 새 버전이 있는지 본다 (3시간에 한 번) */
+    private fun checkUpdate() {
+        val now = System.currentTimeMillis()
+        if (now - lastUpdateCheck < 3 * 60 * 60_000L) return
+        lastUpdateCheck = now
+        val mine = runCatching {
+            val pi = packageManager.getPackageInfo(packageName, 0)
+            if (android.os.Build.VERSION.SDK_INT >= 28) pi.longVersionCode.toInt() else @Suppress("DEPRECATION") pi.versionCode
+        }.getOrDefault(Int.MAX_VALUE)
+        io.execute {
+            val u = com.zong.lifequest.update.Updater.latest()
+            if (u != null && u.code > mine) runOnUiThread { ui.update = u }
+        }
     }
 
     private fun handleIntent(i: Intent?) {
@@ -311,6 +329,12 @@ class MainActivity : ComponentActivity() {
                     else if (force) runOnUiThread { ui.toast("날씨를 불러오지 못했어요") }
                 }
             }
+        }
+
+        override fun openUpdate(url: String) {
+            val launch = com.zong.lifequest.update.Updater.OBTAINIUM.firstNotNullOfOrNull { packageManager.getLaunchIntentForPackage(it) }
+            val i = launch ?: Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))
+            runCatching { startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
         }
 
         override fun exportBackup() {

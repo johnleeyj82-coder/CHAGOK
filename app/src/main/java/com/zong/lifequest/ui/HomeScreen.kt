@@ -112,6 +112,24 @@ fun HomeScreen(ui: UiState, s: AppState) {
             .verticalScroll(rememberScrollState())
             .padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 24.dp),
     ) {
+        ui.update?.let { u ->
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 10.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(C.cy.copy(alpha = 0.14f))
+                    .press(scaleTo = 0.99f) { p.openUpdate(u.url) }
+                    .padding(horizontal = 14.dp, vertical = 11.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("새 버전 ${u.name}이 나왔어요", style = body(14.sp, FontWeight.Bold, C.ink))
+                    Text("눌러서 업데이트 (Obtainium)", style = body(12.sp, color = C.soft))
+                }
+                Text("UPDATE", style = hud(12.sp, FontWeight.Bold, C.cy, 0.1.sp))
+            }
+        }
         StatusCard(ui, s, done, list.size)
         Spacer(Modifier.height(12.dp))
         NextQuest(ui, s, list, now)

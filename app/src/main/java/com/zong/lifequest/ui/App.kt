@@ -104,6 +104,8 @@ class UiState(val store: Store) {
     var toastAt by mutableLongStateOf(0L)
     /** 설정 화면에서 돌아왔을 때 권한 상태를 다시 읽으려고 올리는 숫자 */
     var resumeTick by mutableLongStateOf(0L)
+    /** GitHub 에 올라온 새 버전 (없으면 null) */
+    var update by mutableStateOf<com.zong.lifequest.update.UpdateInfo?>(null)
     val fx = FxState()
     lateinit var scope: CoroutineScope
 

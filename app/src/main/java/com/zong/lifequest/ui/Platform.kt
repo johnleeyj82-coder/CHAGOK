@@ -49,6 +49,8 @@ interface Platform {
     fun exportBackup()
     fun importBackup()
     fun toast(msg: String)
+    /** Obtainium 이 있으면 열고, 없으면 릴리스 페이지를 연다 */
+    fun openUpdate(url: String)
 }
 
 val LocalPlatform = staticCompositionLocalOf<Platform> { error("Platform not provided") }
