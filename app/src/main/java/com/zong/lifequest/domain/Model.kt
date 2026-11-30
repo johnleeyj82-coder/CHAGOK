@@ -1,0 +1,249 @@
+package com.zong.lifequest.domain
+
+import kotlinx.serialization.Serializable
+
+/**
+ * 퀘스트 분류 = 스탯. 기획서 2.5 ③ 기준.
+ * base: 기본 가중치 (여가가 가장 낮다), per: 스탯 1점당 몫 증가율 (WIL만 가파르게).
+ */
+@Serializable
+enum class Cat(val abbr: String, val label: String, val base: Double, val per: Double, val color: Long) {
+    WIL("WIL", "루틴", 0.9, 0.16, 0xFFFFA940),
+    INT("INT", "공부", 1.0, 0.12, 0xFF5AD8E6),
+    STR("STR", "운동", 1.0, 0.12, 0xFFFF6F61),
+    MND("MND", "취미", 0.9, 0.12, 0xFFB9A6FF),
+    VIT("VIT", "여가", 0.7, 0.12, 0xFF6FE0BD);
+}
+
+/** 메인 퀘스트. days: java.time.DayOfWeek 값(1=월 … 7=일). */
+@Serializable
+data class Quest(
+    val id: Int,
+    val title: String,
+    val cat: Cat,
+    val days: Set<Int> = ALL_DAYS,
+    /** 하루 중 시작 시각(분). null 이면 '언제든'. */
+    val startMin: Int? = null,
+    /** 걸리는 시간(분). 0 이면 보상 계산에서 30분으로 친다. */
+    val durationMin: Int = 0,
+    val memo: String = "",
+    val active: Boolean = true,
+    /** 기상 퀘스트: 알람을 끄면 자동 완료. */
+    val wake: Boolean = false,
+)
+
+val ALL_DAYS = setOf(1, 2, 3, 4, 5, 6, 7)
+val WEEKDAYS = setOf(1, 2, 3, 4, 5)
+val WEEKEND = setOf(6, 7)
+
+@Serializable
+data class WeeklyQuest(val title: String, val target: Int)
+
+@Serializable
+data class Goal(
+    val name: String,
+    val price: Long,
+    val saved: Long,
+    val startDay: Long,
+    val untilDay: Long,
+)
+
+@Serializable
+data class Trophy(val name: String, val price: Long, val day: Long)
+
+@Serializable
+enum class Period(val label: String) { DAILY("매일"), WEEKLY("매주"), MONTHLY("매월") }
+
+@Serializable
+enum class SideKind { XP, WON, PCT }
+
+/** 서브 퀘스트에서 앱이 자동으로 판정하는 종류. */
+@Serializable
+enum class SideAuto { PAY, BUDGET, SPLIT, NO_SPEND }
+
+@Serializable
+data class SideQuest(
+    val id: Int,
+    val title: String,
+    val period: Period,
+    val kind: SideKind,
+    val value: Int,
+    val active: Boolean = true,
+    val auto: SideAuto? = null,
+    /** 사용자가 직접 만든 서브 퀘스트의 마지막 완료 날짜(epochDay). */
+    val lastDoneDay: Long? = null,
+)
+
+@Serializable
+data class LedgerCat(val name: String, val color: Long)
+
+@Serializable
+enum class PayKind { SPEND, INCOME }
+
+@Serializable
+data class Payment(
+    val id: Long,
+    val merchant: String,
+    val amount: Long,
+    val source: String,
+    val timeMillis: Long,
+    val kind: PayKind = PayKind.SPEND,
+    val category: String? = null,
+    val held: Boolean = false,
+    val ignored: Boolean = false,
+    /** 기억해 둔 가게라서 자동으로 분류됨 */
+    val auto: Boolean = false,
+)
+
+@Serializable
+data class SplitRule(val name: String, val amount: Long, val account: String, val color: Long)
+
+/** 이번 달 월급 나눠 담기 진행 상황 */
+@Serializable
+data class SplitRun(val month: String, val amount: Long, val done: List<Boolean>, val held: Boolean = false)
+
+@Serializable
+data class Account(val name: String, val bank: String, val balance: Long)
+
+@Serializable
+enum class SoundKind { DEFAULT, FILE, SPOTIFY }
+
+@Serializable
+data class Alarm(
+    val id: Int,
+    val hour: Int,
+    val minute: Int,
+    /** 비어 있으면 한 번만 울림 */
+    val days: Set<Int> = WEEKDAYS,
+    val name: String = "알람",
+    val sound: SoundKind = SoundKind.DEFAULT,
+    val soundUri: String? = null,
+    val soundName: String = "기본 알람음",
+    val volume: Int = 70,
+    val ramp: Boolean = true,
+    val vibrate: Boolean = true,
+    val snoozeMin: Int = 5,
+    val wakeQuest: Boolean = false,
+    val enabled: Boolean = true,
+)
+
+/** 오늘 완료한 퀘스트 하나의 기록 (되돌리기용으로 받은 보상을 같이 남긴다) */
+@Serializable
+data class Completion(val won: Long, val xp: Int)
+
+@Serializable
+data class Weather(
+    val place: String = "",
+    val lo: Int,
+    val hi: Int,
+    val rain: Int,
+    val hours: List<HourWx> = emptyList(),
+    val fetchedAt: Long,
+    /** 비가 가장 많이 올 때의 시각 라벨, 예: "오후" */
+    val rainWhen: String = "",
+)
+
+@Serializable
+data class HourWx(val label: String, val temp: Int, val rain: Int)
+
+@Serializable
+data class Settings(
+    /** 소리보다 화면 연출이 기본이라 효과음은 꺼진 채로 시작 */
+    val sfx: Boolean = false,
+    val haptics: Boolean = true,
+    val questReminder: Boolean = true,
+    val onboarded: Boolean = false,
+)
+
+@Serializable
+data class AppState(
+    val version: Int = 1,
+    val nextId: Int = 100,
+
+    // 퀘스트
+    val quests: List<Quest> = emptyList(),
+    val weekly: Map<Cat, WeeklyQuest> = defaultWeekly(),
+    /** 날짜(epochDay) → 그날 완료한 퀘스트 id */
+    val doneLog: Map<Long, List<Int>> = emptyMap(),
+    /** 오늘(today) 완료 기록 */
+    val today: Long = 0,
+    val doneToday: Map<Int, Completion> = emptyMap(),
+    val memoToday: Set<Int> = emptySet(),
+    /** 주간 퀘스트 보상 지급 기록 (weekStart → 분류 → 받은 금액) */
+    val weeklyPaid: Map<Long, Map<Cat, Long>> = emptyMap(),
+    /** 날짜 → 하루 완료율 (잔디) */
+    val hist: Map<Long, Double> = emptyMap(),
+    /** 날짜 → 그날 저금통에 들어간 돈 (리포트용, 최근 70일) */
+    val dayEarn: Map<Long, Long> = emptyMap(),
+
+    // 성장
+    val lv: Int = 1,
+    val xp: Int = 0,
+    val pts: Int = 0,
+    val stats: Map<Cat, Int> = Cat.entries.associateWith { 0 },
+    val focus: Cat = Cat.INT,
+    val streak: Int = 0,
+    /** 마지막으로 '다 깬 날' */
+    val streakDay: Long? = null,
+    val prevStreakDay: Long? = null,
+    val streakBonusToday: Long = 0,
+
+    // 목표
+    val goal: Goal? = null,
+    val trophies: List<Trophy> = emptyList(),
+
+    // 서브 퀘스트
+    val side: List<SideQuest> = defaultSide(),
+
+    // 가계부
+    val cats: List<LedgerCat> = emptyList(),
+    val memory: Map<String, String> = emptyMap(),
+    val pays: List<Payment> = emptyList(),
+    val income: Long = 1_400_000,
+    val split: List<SplitRule> = defaultSplit(),
+    val splitRun: SplitRun? = null,
+    val budget: Long = 600_000,
+    val budgetPaidMonths: Set<String> = emptySet(),
+    val accounts: List<Account> = defaultAccounts(),
+    /** 결제 알림 바로 분류하기: 오늘 들어온 알림 수 / 처리한 수 */
+    val quickDay: Long = 0,
+    val quickN: Int = 0,
+    val quickOk: Int = 0,
+
+    // 알람
+    val alarms: List<Alarm> = emptyList(),
+
+    // 날씨·설정
+    val weather: Weather? = null,
+    val settings: Settings = Settings(),
+
+    /** 앱을 열었을 때 보여 줄 알림 문구 (하루가 넘어가며 생긴 보상 등) */
+    val inbox: List<String> = emptyList(),
+)
+
+fun defaultWeekly(): Map<Cat, WeeklyQuest> = mapOf(
+    Cat.WIL to WeeklyQuest("루틴 지키기 10회", 10),
+    Cat.INT to WeeklyQuest("공부 4회", 4),
+    Cat.STR to WeeklyQuest("운동 3회", 3),
+    Cat.MND to WeeklyQuest("취미 3회", 3),
+    Cat.VIT to WeeklyQuest("여가 1회", 1),
+)
+
+fun defaultSide(): List<SideQuest> = listOf(
+    SideQuest(1, "결제 알림 오면 바로 분류", Period.DAILY, SideKind.XP, 15, true, SideAuto.PAY),
+    SideQuest(2, "생활비 예산보다 덜 쓰기", Period.MONTHLY, SideKind.PCT, 10, true, SideAuto.BUDGET),
+    SideQuest(3, "월급 들어오면 바로 나눠 담기", Period.MONTHLY, SideKind.XP, 30, true, SideAuto.SPLIT),
+    SideQuest(4, "무지출 데이", Period.WEEKLY, SideKind.XP, 20, false, SideAuto.NO_SPEND),
+)
+
+fun defaultSplit(): List<SplitRule> = listOf(
+    SplitRule("생활비", 600_000, "생활비 통장", 0xFFFFA940),
+    SplitRule("주식", 200_000, "증권 계좌", 0xFF5AD8E6),
+    SplitRule("저축", 600_000, "적금", 0xFF6FE0BD),
+)
+
+fun defaultAccounts(): List<Account> = listOf(
+    Account("생활비 통장", "", 0),
+    Account("증권 계좌", "", 0),
+    Account("적금", "", 0),
+)
