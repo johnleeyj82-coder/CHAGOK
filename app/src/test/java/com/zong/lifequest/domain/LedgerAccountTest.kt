@@ -100,4 +100,23 @@ class LedgerAccountTest {
         val m = st().receive(ParsedPay(9_000, "식당", "우리은행", PayKind.SPEND, acct = "우리 1234"), now).first
         assertEquals(true, m.pays.first().acctSure)
     }
+
+    @Test fun switchSpendToIncomeMovesBalanceBack() {
+        var s = st()
+        s = s.receive(ParsedPay(20_000, "환불", "우리은행", PayKind.SPEND, acct = "우리 1234"), now).first
+        val id = s.pays.first().id
+        assertEquals(280_000, s.accounts.first { it.name == "생활비 통장" }.balance)
+        s = s.switchKind(id)
+        assertEquals(PayKind.INCOME, s.pays.first().kind)
+        assertEquals(320_000, s.accounts.first { it.name == "생활비 통장" }.balance)
+        assertEquals(0, s.spentIn(monthKey(t)))
+        s = s.switchKind(id)
+        assertEquals(280_000, s.accounts.first { it.name == "생활비 통장" }.balance)
+    }
+
+    @Test fun manualIncome() {
+        val s = st().addManualIncome("용돈", 50_000, now, "적금")
+        assertEquals(50_000, s.accounts.first { it.name == "적금" }.balance)
+        assertEquals(PayKind.INCOME, s.pays.first().kind)
+    }
 }

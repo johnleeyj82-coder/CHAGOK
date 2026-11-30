@@ -602,6 +602,28 @@ fun AppState.saveAccounts(before: List<Account>, after: List<Account>): AppState
     )
 }
 
+/**
+ * 지출 ↔ 수입 바꾸기. 알림 문구만으로는 헷갈리는 경우(환불, 더치페이 받기, 출금 알림인데 사실 입금 등)를 직접 고친다.
+ * 계좌 잔액을 되돌린 뒤 반대로 반영하고, 분류는 다시 고르게 비운다.
+ */
+fun AppState.switchKind(payId: Long): AppState {
+    val p = pays.firstOrNull { it.id == payId } ?: return this
+    val nk = when (p.kind) {
+        PayKind.SPEND -> PayKind.INCOME
+        PayKind.INCOME -> PayKind.SPEND
+        PayKind.TRANSFER -> return this
+    }
+    val np = p.copy(kind = nk, category = null, auto = false, held = false, ignored = false, toAccount = null)
+    return applyPay(p, -1).copy(pays = pays.map { if (it.id == payId) np else it }).applyPay(np, 1)
+}
+
+/** 직접 적는 수입 (현금으로 받은 돈 등) */
+fun AppState.addManualIncome(from: String, amount: Long, nowMillis: Long, account: String?): AppState {
+    val pay = Payment(nowMillis, from.ifBlank { "직접 입력" }, amount, "직접 입력", nowMillis, PayKind.INCOME, category = "입금",
+        account = account, acctSure = true)
+    return copy(pays = listOf(pay) + pays).applyPay(pay, 1)
+}
+
 /** 이번 달 계좌별 들어오고 나간 돈 (이체 포함) */
 data class AcctFlow(val name: String, val out: Long, val inn: Long)
 

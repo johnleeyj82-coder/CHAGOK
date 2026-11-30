@@ -38,6 +38,8 @@ import androidx.compose.ui.unit.sp
 import com.zong.lifequest.domain.Account
 import com.zong.lifequest.domain.Alarm
 import com.zong.lifequest.domain.AppState
+import com.zong.lifequest.domain.addManualIncome
+import com.zong.lifequest.domain.switchKind
 import com.zong.lifequest.domain.PayAlert
 import com.zong.lifequest.domain.questsOn
 import com.zong.lifequest.domain.settle
@@ -498,6 +500,7 @@ private fun ColumnScope.PaySheet(ui: UiState, s: AppState, id: Long, fromNotice:
         ListRow("이 기록 지우기", danger = true) { ui.store.update { it.deletePay(id) }; ui.close(); ui.toast("지웠어요") }
         return
     }
+    KindSwitch(ui, pay, fromNotice)
     AccountBlock(ui, s, pay, fromNotice)
     Spacer(Modifier.height(10.dp))
     if (s.cats.isNotEmpty()) {
@@ -539,6 +542,17 @@ private fun ColumnScope.PaySheet(ui: UiState, s: AppState, id: Long, fromNotice:
     }
 }
 
+/** 지출 ↔ 수입 바꾸기 (알림이 반대로 읽혔을 때) */
+@Composable
+private fun KindSwitch(ui: UiState, pay: Payment, fromNotice: Boolean) {
+    val spend = pay.kind == PayKind.SPEND
+    ChipRow {
+        Chip("지출", spend) { if (!spend) { ui.store.update { it.switchKind(pay.id) }; ui.open(Sheet.Pay(pay.id, fromNotice)) } }
+        Chip("수입", !spend) { if (spend) { ui.store.update { it.switchKind(pay.id) }; ui.open(Sheet.Income(pay.id, fromNotice)) } }
+    }
+    Spacer(Modifier.height(6.dp))
+}
+
 /** 어느 계좌에서 빠졌는지(들어왔는지) 고르고, 내 계좌끼리 옮긴 돈이면 이체로 바꾼다 */
 @Composable
 private fun ColumnScope.AccountBlock(ui: UiState, s: AppState, pay: Payment, fromNotice: Boolean) {
@@ -573,6 +587,8 @@ private fun ColumnScope.IncomeSheet(ui: UiState, s: AppState, id: Long, fromNoti
     val salary = s.looksLikeSalary(pay)
     Title("${won(pay.amount)} 들어왔어요", "${pay.source} · 입금 · ${payTime(pay.timeMillis)}")
     Text(pay.merchant, style = body(14.sp, color = C.soft))
+    Spacer(Modifier.height(8.dp))
+    KindSwitch(ui, pay, fromNotice)
     AccountBlock(ui, s, pay, fromNotice)
     if (salary) Preview { Text("월급으로 보여요. 기록하면 생활비·주식·저축으로 나눠 담기를 시작해요.", style = body(13.5.sp, color = C.soft)) }
     Spacer(Modifier.height(16.dp))
@@ -586,6 +602,10 @@ private fun ColumnScope.IncomeSheet(ui: UiState, s: AppState, id: Long, fromNoti
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         GhostButton("보류", Modifier.weight(1f)) { ui.store.update { it.hold(id) }; ui.close(); ui.toast("보류했어요") }
         GhostButton("무시", Modifier.weight(1f)) { ui.store.update { it.ignore(id, fromNotice) }; ui.close(); ui.toast("무시했어요") }
+    }
+    if (pay.category != null) {
+        Spacer(Modifier.height(12.dp))
+        ListRow("이 기록 지우기", danger = true) { ui.store.update { it.deletePay(id) }; ui.close(); ui.toast("지웠어요") }
     }
 }
 
@@ -660,21 +680,32 @@ private fun ColumnScope.SplitRulesSheet(ui: UiState, s: AppState) {
 
 @Composable
 private fun ColumnScope.ManualPaySheet(ui: UiState, s: AppState) {
+    var income by remember { mutableStateOf(false) }
     var m by remember { mutableStateOf("") }
     var a by remember { mutableStateOf("") }
     var sel by remember { mutableStateOf<String?>(null) }
-    Title("직접 적기", "알림이 안 오는 결제(현금 등)")
-    FieldLabel("어디서")
-    Field(m, { m = it }, placeholder = "예: 시장 떡볶이")
+    var acct by remember { mutableStateOf(s.split.firstOrNull()?.account?.takeIf { n -> s.accounts.any { it.name == n } }) }
+    Title("직접 적기", "알림이 안 오는 돈(현금 등)")
+    ChipRow {
+        Chip("지출", !income) { income = false }
+        Chip("수입", income) { income = true }
+    }
+    FieldLabel(if (income) "누구에게서·어디서" else "어디서")
+    Field(m, { m = it }, placeholder = if (income) "예: 용돈, 중고 판매" else "예: 시장 떡볶이")
     FieldLabel("금액(원)")
     Field(a, { a = it }, number = true)
-    if (s.cats.isNotEmpty()) {
+    if (s.accounts.isNotEmpty()) {
+        FieldLabel(if (income) "들어온 계좌" else "나간 계좌")
+        ChipRow { for (x in s.accounts) Chip(x.name, acct == x.name) { acct = x.name } }
+    }
+    if (!income && s.cats.isNotEmpty()) {
         FieldLabel("분류", optional = true)
         ChipRow { for (c in s.cats) Chip(c.name, sel == c.name, dot = Color(c.color)) { sel = if (sel == c.name) null else c.name } }
     }
     Spacer(Modifier.height(16.dp))
-    PressButton("기록", Modifier.fillMaxWidth(), big = true, enabled = (a.toLongOrNull() ?: 0) > 0) {
-        ui.store.update { it.addManualPay(m.trim(), a.toLong(), sel, System.currentTimeMillis()) }
+    PressButton("기록", Modifier.fillMaxWidth(), big = true, enabled = (a.toLongOrNull() ?: 0) > 0 && (s.accounts.isEmpty() || acct != null)) {
+        val now = System.currentTimeMillis()
+        ui.store.update { if (income) it.addManualIncome(m.trim(), a.toLong(), now, acct) else it.addManualPay(m.trim(), a.toLong(), sel, now, acct) }
         ui.close(); ui.toast("기록했어요")
     }
 }
