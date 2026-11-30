@@ -37,7 +37,7 @@ import com.zong.lifequest.domain.Payment
 import com.zong.lifequest.domain.SideAuto
 import com.zong.lifequest.domain.budgetBonus
 import com.zong.lifequest.domain.flows
-import com.zong.lifequest.domain.savePct
+import com.zong.lifequest.domain.savePlan
 import com.zong.lifequest.domain.millisToDay
 import com.zong.lifequest.domain.monthKey
 import com.zong.lifequest.domain.pending
@@ -104,14 +104,26 @@ fun BookScreen(ui: UiState, s: AppState) {
                             .padding(horizontal = 12.dp, vertical = 10.dp),
                     ) {
                         Column {
+                            val pl = s.savePlan(spent)
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("절약 목표 ${won(s.saveGoal)}", style = body(12.5.sp, color = C.soft), modifier = Modifier.weight(1f))
-                                Text("${s.savePct(left)}%", style = hud(13.sp, FontWeight.Bold, C.gold))
+                                Text("${manOf(s.budget)} 중 ${manOf(s.saveGoal)} 남기기 · 쓸 돈 ${manOf(pl.cap)}", style = body(12.5.sp, color = C.soft), modifier = Modifier.weight(1f))
+                                Text(if (pl.onTrack) "순항 중" else "조금 빠듯", style = hud(13.sp, FontWeight.Bold, if (pl.onTrack) C.gold else C.red))
                             }
                             Spacer(Modifier.height(6.dp))
-                            HudBar((s.savePct(left) / 100f).coerceIn(0f, 1f), C.gold, height = 6.dp)
+                            HudBar((pl.spent.toFloat() / pl.cap.coerceAtLeast(1)).coerceIn(0f, 1f), if (pl.onTrack) C.gold else C.red, height = 6.dp)
                             Spacer(Modifier.height(6.dp))
-                            Text("이대로 남기면 절약 보너스 +${won(s.budgetBonus(left, b))} (월말에 저금통으로)", style = body(13.sp, color = C.gold))
+                            Text("쓸 돈 ${won(pl.cap)} 중 ${won(pl.spent)} 씀 · 오늘까지 적정 ${won(pl.paceNow)}", style = body(12.5.sp, color = C.soft))
+                            val proj = pl.projLeft
+                            Text(
+                                when {
+                                    proj < 0 -> "이 속도면 월말에 생활비를 ${won(-proj)} 넘겨요"
+                                    proj >= s.saveGoal -> "이 속도면 월말에 약 ${won(proj)} 남아요 · 목표 달성"
+                                    else -> "이 속도면 월말에 약 ${won(proj)} 남아요 · 목표까지 ${won(s.saveGoal - proj)}"
+                                },
+                                style = body(13.sp, FontWeight.SemiBold, C.ink), modifier = Modifier.padding(top = 2.dp),
+                            )
+                            if (pl.day < pl.days) Text("남은 ${pl.days - pl.day + 1}일 동안 하루 ${won(pl.perDayLeft)}씩 쓰면 딱 맞아요", style = body(12.5.sp, color = C.soft))
+                            if (proj > 0) Text("그만큼 남기면 절약 보너스 +${won(s.budgetBonus(proj, b))} (월말에 저금통으로)", style = body(13.sp, color = C.gold), modifier = Modifier.padding(top = 2.dp))
                         }
                     }
                 }
@@ -183,6 +195,9 @@ fun BookScreen(ui: UiState, s: AppState) {
                     }
                 }
             }
+        }
+        Box(Modifier.align(Alignment.BottomStart).padding(18.dp)) {
+            GhostButton("정리·초기화") { ui.open(Sheet.LedgerReset) }
         }
         Box(Modifier.align(Alignment.BottomEnd).padding(18.dp)) {
             PressButton("직접 적기", icon = Ic.plus) { ui.open(Sheet.ManualPay) }
@@ -326,3 +341,5 @@ private fun Donut(s: AppState, month: String) {
         }
     }
 }
+
+private fun manOf(n: Long): String = if (n % 10_000 == 0L) "${n / 10_000}만" else "%,.1f만".format(n / 10_000.0)

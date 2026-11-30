@@ -89,6 +89,32 @@ fun AppState.choosePerk(id: String): AppState {
     return copy(perks = perks + (slot to id))
 }
 
+/** 주간 목표 하나. 분류 전체를 묶은 것(key = "INT")이거나 퀘스트 하나(key = "q12") */
+data class WGoal(val key: String, val cat: Cat, val title: String, val target: Int, val questIds: Set<Int>, val share: Double)
+
+fun AppState.weeklyGoals(): List<WGoal> = weekly.flatMap { (c, w) ->
+    val qs = quests.filter { it.cat == c && it.active }
+    if (!w.split || qs.isEmpty()) listOf(WGoal(c.name, c, w.title, weekTarget(c), quests.filter { it.cat == c }.map { it.id }.toSet(), 1.0))
+    else {
+        val tot = qs.sumOf { it.days.size }.coerceAtLeast(1)
+        val easy = myPerks().count { it.eff == Eff.WEEK_EASY && it.cat == c }
+        qs.map { q ->
+            val t = max(1, (w.each[q.id] ?: q.days.size.coerceAtLeast(1)) - easy)
+            WGoal("q${q.id}", c, "${q.title} 주 ${t}회", t, setOf(q.id), q.days.size.toDouble() / tot)
+        }
+    }
+}
+
+/** 이번 주 그 목표의 완료 횟수 */
+fun AppState.wgDone(g: WGoal, todayDay: Long = today): Int {
+    val ws = wk(todayDay)
+    return doneLog.filterKeys { it in ws..todayDay }.values.sumOf { l -> l.count { it in g.questIds } }
+}
+
+fun AppState.wgReward(g: WGoal): Long = r10(weekReward(g.cat) * g.share)
+
+fun AppState.wgPaid(g: WGoal): Boolean = weeklyPaid[wk(today)]?.containsKey(g.key) == true
+
 /** 스킬이 반영된 주간 목표 횟수 */
 fun AppState.weekTarget(c: Cat): Int {
     val w = weekly[c] ?: return 0

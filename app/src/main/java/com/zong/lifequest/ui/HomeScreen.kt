@@ -81,6 +81,10 @@ import com.zong.lifequest.domain.questsOn
 import com.zong.lifequest.domain.reward
 import com.zong.lifequest.domain.toggleMemo
 import com.zong.lifequest.domain.won
+import com.zong.lifequest.domain.wk
+import com.zong.lifequest.domain.weekAnchor
+import com.zong.lifequest.domain.weekRule
+import com.zong.lifequest.domain.weekRangeText
 import com.zong.lifequest.domain.xpNeed
 import com.zong.lifequest.ui.theme.C
 import com.zong.lifequest.ui.theme.body
@@ -144,10 +148,11 @@ fun HomeScreen(ui: UiState, s: AppState) {
             }
         }
 
-        // 일요일 저녁과 월요일에는 주간 리포트 카드
-        val dow = dayOf(s.today)
-        if ((dow == 7 && now >= 18 * 60) || dow == 1) {
-            val ws = com.zong.lifequest.domain.weekStart(s.today) - if (dow == 1) 7 else 0
+        // 한 주의 마지막 날 저녁과 다음 주 첫날에는 주간 리포트 카드 (주는 시작일 기준)
+        val ws0 = s.wk()
+        val firstDay = s.today == ws0 && s.today > s.weekAnchor
+        if ((s.today == ws0 + 6 && now >= 18 * 60) || firstDay) {
+            val ws = ws0 - if (firstDay) 7 else 0
             Spacer(Modifier.height(12.dp))
             Row(
                 Modifier
@@ -160,14 +165,14 @@ fun HomeScreen(ui: UiState, s: AppState) {
             ) {
                 Text("REPORT", style = hud(11.sp, FontWeight.SemiBold, C.amb, 0.12.sp))
                 Spacer(Modifier.width(10.dp))
-                Text(if (dow == 1) "지난주 리포트가 준비됐어요" else "이번 주 리포트", style = body(14.sp, FontWeight.Bold, C.ink), modifier = Modifier.weight(1f))
+                Text(if (firstDay) "지난주 리포트가 준비됐어요" else "이번 주 리포트", style = body(14.sp, FontWeight.Bold, C.ink), modifier = Modifier.weight(1f))
                 Text("보기 ›", style = body(13.sp, color = C.soft))
             }
         }
 
         // 매달 1~3일에는 지난달 리포트, 정산일에는 정산 카드
         val dom = java.time.LocalDate.ofEpochDay(s.today).dayOfMonth
-        if (dom <= 3) {
+        if (dom <= 3 && s.since in 1 until (s.today - dom + 1)) {
             Spacer(Modifier.height(12.dp))
             HomeCard("MONTH", "지난달 리포트가 준비됐어요") { ui.open(Sheet.MonthReport(java.time.LocalDate.ofEpochDay(s.today).withDayOfMonth(1).minusMonths(1).toEpochDay())) }
         }

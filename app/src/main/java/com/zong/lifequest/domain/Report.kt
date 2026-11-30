@@ -42,7 +42,9 @@ fun AppState.weekReport(weekStartDay: Long): WeekReport {
     }
     val earned = (weekStartDay..end).sumOf { dayEarn[it] ?: 0L }
     val missed = miss.entries.sortedByDescending { it.value }.mapNotNull { (id, n) -> quests.firstOrNull { it.id == id }?.let { it to n } }.take(3)
-    return WeekReport(weekStartDay, end, sched, done, earned, byCat, missed, weeklyPaid[weekStartDay]?.keys ?: emptySet(), perfect)
+    return WeekReport(weekStartDay, end, sched, done, earned, byCat, missed, weeklyPaid[weekStartDay]?.keys.orEmpty().mapNotNull { k ->
+        Cat.entries.firstOrNull { it.name == k } ?: k.removePrefix("q").toIntOrNull()?.let { id -> quests.firstOrNull { it.id == id }?.cat }
+    }.toSet(), perfect)
 }
 
 /** 월간 리포트: 퀘스트 완료율, 모은 돈, 분류별 완료율, 놓친 퀘스트, 쓴 돈, 난이도 제안 */

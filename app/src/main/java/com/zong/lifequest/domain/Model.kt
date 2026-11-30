@@ -37,7 +37,14 @@ val WEEKDAYS = setOf(1, 2, 3, 4, 5)
 val WEEKEND = setOf(6, 7)
 
 @Serializable
-data class WeeklyQuest(val title: String, val target: Int)
+data class WeeklyQuest(
+    val title: String,
+    val target: Int,
+    /** true 면 이 분류의 일일 퀘스트마다 따로 주간 목표를 둔다 */
+    val split: Boolean = false,
+    /** 따로 둘 때 퀘스트별 주 목표 횟수 (없으면 그 퀘스트의 요일 수) */
+    val each: Map<Int, Int> = emptyMap(),
+)
 
 @Serializable
 data class Goal(
@@ -222,7 +229,10 @@ data class AppState(
     val doneToday: Map<Int, Completion> = emptyMap(),
     val memoToday: Set<Int> = emptySet(),
     /** 주간 퀘스트 보상 지급 기록 (weekStart → 분류 → 받은 금액) */
-    val weeklyPaid: Map<Long, Map<Cat, Long>> = emptyMap(),
+    /** 주 첫날(시작일 기준) → 주간 목표 키("INT" 또는 퀘스트별 "q12") → 받은 보상 */
+    val weeklyPaid: Map<Long, Map<String, Long>> = emptyMap(),
+    /** 차곡을 처음 쓰기 시작한 날. 이보다 먼저 시작한 달은 절약 보너스를 주지 않는다 */
+    val since: Long = 0,
     /** 날짜 → 하루 완료율 (잔디) */
     val hist: Map<Long, Double> = emptyMap(),
     /** 날짜 → 그날 저금통에 들어간 돈 (리포트용, 최근 70일) */
@@ -237,7 +247,7 @@ data class AppState(
     val focus: Cat = Cat.INT,
     /** 고른 스킬: 칸("INT_2") → 스킬 id("INT_2b") */
     val perks: Map<String, String> = emptyMap(),
-    /** 연속 보호막을 쓴 주(월요일) */
+    /** 연속 보호막을 쓴 주(첫날) */
     val shieldWeek: Long? = null,
     val streak: Int = 0,
     /** 마지막으로 '다 깬 날' */

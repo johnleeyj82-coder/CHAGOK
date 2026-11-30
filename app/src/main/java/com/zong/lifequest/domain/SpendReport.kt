@@ -22,7 +22,7 @@ data class SpendReport(
     val prevTotal: Long,
     val count: Int,
     val days: Int,
-    /** 주간: 월~일 7칸, 월간: 1일부터 말일까지 날짜별 */
+    /** 주간: 시작일 기준 7칸, 월간: 1일부터 말일까지 날짜별 */
     val daily: List<Long>,
     val cats: List<CatSpend>,
     val merchants: List<MerchantSpend>,
@@ -40,13 +40,13 @@ data class SpendReport(
 private fun dayOfMillis(ms: Long): Long = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).toLocalDate().toEpochDay()
 private fun hourOf(ms: Long): Int = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).hour
 
-/** 기간 계산: 주간은 그 주 월~일, 월간은 그 달 1일~말일. offset 0 = 이번, -1 = 지난 */
-fun periodRange(month: Boolean, today: Long, offset: Int): Pair<Long, Long> {
+/** 기간 계산: 주간은 시작일 기준 7일(기준 없으면 월~일), 월간은 그 달 1일~말일. offset 0 = 이번, -1 = 지난 */
+fun periodRange(month: Boolean, today: Long, offset: Int, anchor: Long = 0): Pair<Long, Long> {
     return if (month) {
         val d = LocalDate.ofEpochDay(today).withDayOfMonth(1).plusMonths(offset.toLong())
         d.toEpochDay() to d.plusMonths(1).minusDays(1).toEpochDay()
     } else {
-        val ws = weekStart(today) + 7L * offset
+        val ws = weekStart(today, anchor) + 7L * offset
         ws to ws + 6
     }
 }
@@ -60,8 +60,8 @@ private fun manwon(n: Long): String = when {
 }
 
 fun AppState.spendReport(month: Boolean, offset: Int = 0): SpendReport {
-    val (st, en) = periodRange(month, today, offset)
-    val (pst, pen) = periodRange(month, today, offset - 1)
+    val (st, en) = periodRange(month, today, offset, weekAnchor)
+    val (pst, pen) = periodRange(month, today, offset - 1, weekAnchor)
     val spends = pays.filter { it.kind == PayKind.SPEND && !it.ignored }
     val cur = spends.filter { dayOfMillis(it.timeMillis) in st..en }
     val prev = spends.filter { dayOfMillis(it.timeMillis) in pst..pen }

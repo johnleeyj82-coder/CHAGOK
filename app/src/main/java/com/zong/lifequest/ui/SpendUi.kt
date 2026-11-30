@@ -92,7 +92,7 @@ private fun DayBars(r: SpendReport, height: Int = 64) {
     Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(if (r.month) 2.dp else 8.dp)) {
         r.daily.indices.forEach { i ->
             val d = i + 1
-            val label = if (!r.month) DOW[i] else if (d == 1 || d == 10 || d == 20 || i == r.daily.lastIndex) "$d" else ""
+            val label = if (!r.month) DOW[(java.time.LocalDate.ofEpochDay(r.start).dayOfWeek.value - 1 + i) % 7] else if (d == 1 || d == 10 || d == 20 || i == r.daily.lastIndex) "$d" else ""
             Text(label, style = body(10.5.sp, color = C.faint), modifier = Modifier.weight(1f), maxLines = 1, softWrap = false)
         }
     }

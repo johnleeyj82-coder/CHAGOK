@@ -26,7 +26,8 @@ class SpendReportTest {
             pay(ws - 7, 12, 50_000, "마트", "식비"),
             pay(ws - 5, 12, 20_000, "배달앱", "배달"),
         )
-        return firstRunState(t).rollover(t).copy(pays = list)
+        // 주는 목표 시작일 기준. 여기서는 월요일(12/7)에 시작한 것으로 둔다
+        return firstRunState(t).rollover(t).let { it.copy(pays = list, goal = it.goal!!.copy(startDay = ws)) }
     }
 
     @Test fun weekly() {

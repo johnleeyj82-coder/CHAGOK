@@ -24,6 +24,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zong.lifequest.domain.AppState
+import com.zong.lifequest.domain.uncheckSide
+import com.zong.lifequest.domain.wgPaid
+import com.zong.lifequest.domain.wgReward
+import com.zong.lifequest.domain.wgDone
+import com.zong.lifequest.domain.weeklyGoals
 import com.zong.lifequest.domain.weekTarget
 import com.zong.lifequest.domain.Cat
 import com.zong.lifequest.domain.SideAuto
@@ -38,6 +43,10 @@ import com.zong.lifequest.domain.weekDone
 import com.zong.lifequest.domain.weekReward
 import com.zong.lifequest.domain.weekStart
 import com.zong.lifequest.domain.won
+import com.zong.lifequest.domain.wk
+import com.zong.lifequest.domain.weekAnchor
+import com.zong.lifequest.domain.weekRule
+import com.zong.lifequest.domain.weekRangeText
 import com.zong.lifequest.ui.theme.C
 import com.zong.lifequest.ui.theme.body
 import com.zong.lifequest.ui.theme.col
@@ -90,7 +99,8 @@ fun QuestScreen(ui: UiState, s: AppState) {
 private fun MainQuests(ui: UiState, s: AppState) {
     val cats = s.activeCats()
     if (cats.isNotEmpty()) {
-        SecHeader("주간 퀘스트", trailing = "분류마다 1개")
+        SecHeader("주간 퀘스트", trailing = s.weekRangeText())
+        Text(s.weekRule() + " · 주가 바뀌면 횟수가 새로 시작돼요", style = body(12.5.sp, color = C.soft), modifier = Modifier.padding(start = 4.dp, bottom = 6.dp))
         Panel(pad = PaddingValues(horizontal = 16.dp, vertical = 6.dp)) {
             cats.forEachIndexed { i, k ->
                 if (i > 0) Divider()
@@ -134,32 +144,34 @@ private fun MainQuests(ui: UiState, s: AppState) {
 
 @Composable
 private fun WeeklyRow(ui: UiState, s: AppState, k: Cat) {
-    val w = s.weekly[k] ?: return
-    val d = s.weekDone(k)
-    val p = (d.toFloat() / s.weekTarget(k)).coerceIn(0f, 1f)
-    val paid = s.weeklyPaid[weekStart(s.today)]?.containsKey(k) == true
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .press(scaleTo = 0.99f) { ui.open(Sheet.Weekly(k)) }
-            .padding(vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(k.abbr, style = hud(13.sp, FontWeight.Bold, k.col, 0.06.sp), modifier = Modifier.width(38.dp))
-        Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.Bottom) {
-                Text(w.title, style = body(14.sp, FontWeight.Medium, C.ink))
-                Spacer(Modifier.width(6.dp))
-                Text("$d/${s.weekTarget(k)}", style = hud(12.sp, FontWeight.SemiBold, C.soft))
+    val goals = s.weeklyGoals().filter { it.cat == k }
+    goals.forEachIndexed { i, g ->
+        val d = s.wgDone(g)
+        val p = (d.toFloat() / g.target).coerceIn(0f, 1f)
+        val paid = s.wgPaid(g)
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .press(scaleTo = 0.99f) { ui.open(Sheet.Weekly(k)) }
+                .padding(vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(if (i == 0) k.abbr else "", style = hud(13.sp, FontWeight.Bold, k.col, 0.06.sp), modifier = Modifier.width(38.dp))
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text(g.title, style = body(14.sp, FontWeight.Medium, C.ink), maxLines = 1, modifier = Modifier.weight(1f, fill = false))
+                    Spacer(Modifier.width(6.dp))
+                    Text("$d/${g.target}", style = hud(12.sp, FontWeight.SemiBold, C.soft))
+                }
+                Spacer(Modifier.height(6.dp))
+                HudBar(p, k.col, height = 7.dp)
             }
-            Spacer(Modifier.height(6.dp))
-            HudBar(p, k.col, height = 7.dp)
-        }
-        Spacer(Modifier.width(10.dp))
-        Column(horizontalAlignment = Alignment.End) {
-            if (p >= 1f || paid) Text("완료", style = body(13.sp, FontWeight.Bold, C.aq))
-            else Text("${(p * 100).toInt()}%", style = hud(13.sp, FontWeight.SemiBold, C.ink))
-            Text("+${won(s.weekReward(k))}", style = hud(12.sp, FontWeight.SemiBold, C.gold))
+            Spacer(Modifier.width(10.dp))
+            Column(horizontalAlignment = Alignment.End) {
+                if (p >= 1f || paid) Text("완료", style = body(13.sp, FontWeight.Bold, C.aq))
+                else Text("${(p * 100).toInt()}%", style = hud(13.sp, FontWeight.SemiBold, C.ink))
+                Text("+${won(s.wgReward(g))}", style = hud(12.sp, FontWeight.SemiBold, C.gold))
+            }
         }
     }
 }
@@ -201,8 +213,12 @@ private fun SideQuests(ui: UiState, s: AppState) {
                     )
                 }
                 if (x.auto == null && x.active) {
-                    GhostButton(if (doneP) "완료" else "체크", color = if (doneP) C.pn2 else C.amb, textColor = if (doneP) C.aq else C.onAmb) {
-                        if (!doneP) {
+                    GhostButton(if (doneP) "완료 ✓" else "체크", color = if (doneP) C.pn2 else C.amb, textColor = if (doneP) C.aq else C.onAmb) {
+                        if (doneP) {
+                            ui.store.update { it.uncheckSide(x.id) }
+                            p.haptic(Haptic.TICK)
+                            ui.toast("체크를 취소했어요")
+                        } else {
                             val ups = ui.store.updateWith { it.checkSide(x.id) }
                             p.haptic(Haptic.SUCCESS); p.sfx(Sfx.COMPLETE)
                             ui.toast("${x.title} 완료")

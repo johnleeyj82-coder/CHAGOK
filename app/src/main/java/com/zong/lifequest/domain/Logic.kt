@@ -66,9 +66,10 @@ fun AppState.plusStat(c: Cat): AppState {
  * 어제까지의 완료율을 잔디에 남기고, 끊긴 연속 달성을 정리하고, 하루·주·월 단위 서브퀘스트를 판정한다.
  */
 fun AppState.rollover(t: Long): AppState {
-    if (today == 0L) return copy(today = t, quickDay = t)
+    if (today == 0L) return copy(today = t, quickDay = t, since = if (since == 0L) t else since)
     if (t <= today) return this
-    var s = this
+    // 예전 저장 파일: 쓰기 시작한 날을 목표 시작일로 본다
+    var s = if (since == 0L) copy(since = minOf(today, goal?.startDay ?: today)) else this
     val old = today
     val msgs = ArrayList<String>()
 
@@ -90,7 +91,7 @@ fun AppState.rollover(t: Long): AppState {
             d++; guard++
         }
         // 연속 보호막: 주 1회, 놓친 하루를 덮는다 (그다음 날도 놓쳤으면 끊긴다)
-        if (broken && s.has(Eff.STREAK_SHIELD) && s.shieldWeek != weekStart(d)) {
+        if (broken && s.has(Eff.STREAK_SHIELD) && s.shieldWeek != s.wk(d)) {
             var e = d + 1
             var again = false
             while (e < t && e - d < 400) {
@@ -98,7 +99,7 @@ fun AppState.rollover(t: Long): AppState {
                 e++
             }
             if (!again) {
-                s = s.copy(streakDay = d, shieldWeek = weekStart(d))
+                s = s.copy(streakDay = d, shieldWeek = s.wk(d))
                 msgs += "연속 보호막이 ${s.streak}일 연속 달성을 지켰어요"
                 broken = false
             }
@@ -121,7 +122,7 @@ fun AppState.rollover(t: Long): AppState {
     if (ns != null) {
         val y = t - 1
         val spentY = s.pays.any { it.kind == PayKind.SPEND && !it.ignored && millisToDay(it.timeMillis) == y }
-        val doneThisWeek = ns.lastDoneDay?.let { weekStart(it) == weekStart(y) } ?: false
+        val doneThisWeek = ns.lastDoneDay?.let { s.wk(it) == s.wk(y) } ?: false
         if (!spentY && !doneThisWeek && y >= old) {
             s = s.payoutSide(ns).let { st -> st.copy(side = st.side.map { if (it.id == ns.id) it.copy(lastDoneDay = y) else it }) }
             msgs += "무지출 데이 달성 · ${sideRewardText(ns)}"
@@ -130,7 +131,9 @@ fun AppState.rollover(t: Long): AppState {
 
     // 5) 월이 바뀌면 생활비 절약 보너스
     val oldMonth = monthKey(old)
-    if (monthKey(t) != oldMonth && oldMonth !in s.budgetPaidMonths) {
+    // 그달 1일부터 쓰고 있었던 달만 판정 (중간에 설치한 달은 남은 생활비가 실제보다 커 보여서 제외)
+    val monthFirst = java.time.LocalDate.ofEpochDay(old).withDayOfMonth(1).toEpochDay()
+    if (monthKey(t) != oldMonth && oldMonth !in s.budgetPaidMonths && s.since in 1..monthFirst) {
         val b = s.side.firstOrNull { it.auto == SideAuto.BUDGET && it.active }
         if (b != null && s.goal != null) {
             val left = s.budget - s.spentIn(oldMonth)
@@ -158,7 +161,7 @@ fun AppState.rollover(t: Long): AppState {
         skipped = s.skipped.filterKeys { it >= keepFrom },
         moved = s.moved.filterKeys { it >= keepFrom },
         dayEarn = s.dayEarn.filterKeys { it >= t - 70 },
-        weeklyPaid = s.weeklyPaid.filterKeys { it >= weekStart(t) - 7 },
+        weeklyPaid = s.weeklyPaid.filterKeys { it >= s.wk(t) - 7 },
         pays = s.pays.sortedByDescending { it.timeMillis }.take(600),
         inbox = s.inbox + msgs,
     )
@@ -181,8 +184,27 @@ fun AppState.budgetBonus(left: Long, b: SideQuest? = null): Long {
     return min(r10(raw), r10(g.price * Bal.BUDGET_CAP))
 }
 
-/** 절약 목표 달성률(%) */
-fun AppState.savePct(left: Long): Int = if (saveGoal <= 0) 0 else ((left.coerceAtLeast(0) * 100) / saveGoal).toInt()
+/**
+ * 생활비 계획. 생활비(budget)에서 남길 돈(saveGoal)을 빼면 이번 달 쓸 돈(cap).
+ * 오늘까지 적정 지출(paceNow)과 실제 지출을 비교하고, 이 속도면 월말에 남는 돈(projLeft)을 본다.
+ * 월초 며칠은 표본이 적어서 계획 속도보다 낙관적으로 보지 않는다.
+ */
+data class SavePlan(val cap: Long, val spent: Long, val paceNow: Long, val projLeft: Long, val day: Int, val days: Int) {
+    val onTrack: Boolean get() = spent <= paceNow
+    val perDayLeft: Long get() = if (days - day + 1 <= 0) 0 else ((cap - spent).coerceAtLeast(0)) / (days - day + 1)
+}
+
+fun AppState.savePlan(spent: Long, todayDay: Long = today): SavePlan {
+    val d = java.time.LocalDate.ofEpochDay(todayDay)
+    val days = d.lengthOfMonth(); val day = d.dayOfMonth
+    val cap = (budget - saveGoal).coerceAtLeast(0)
+    val paceNow = cap * day / days
+    val myRate = spent.toDouble() / day
+    val planRate = cap.toDouble() / days
+    val rate = if (day < 7) max(myRate, planRate) else myRate
+    val projSpent = (max(spent.toDouble(), rate * day) + rate * (days - day)).toLong()
+    return SavePlan(cap, spent, paceNow, ((budget - projSpent) / 1000.0).roundToLong() * 1000, day, days)
+}
 
 fun AppState.spentIn(month: String): Long =
     pays.filter { it.kind == PayKind.SPEND && !it.ignored && monthKey(millisToDay(it.timeMillis)) == month }.sumOf { it.amount }
@@ -229,14 +251,15 @@ fun AppState.complete(id: Int, factor: Double = 1.0, nowMin: Int? = null, roll: 
 
     var gain = Gain(won = wonQ, xp = xpQ, levelUps = ups, newLevel = s.lv, crit = crit, onTime = onTime)
 
-    // 주간 퀘스트: 목표 횟수를 채운 순간 그 분류 몫을 받는다
-    val w = s.weekly[q.cat]
-    val ws = weekStart(today)
-    val paidThisWeek = s.weeklyPaid[ws] ?: emptyMap()
-    if (w != null && q.cat !in paidThisWeek && s.weekDone(q.cat) >= s.weekTarget(q.cat)) {
-        val wr = s.weekReward(q.cat)
-        s = s.addSaved(wr).copy(weeklyPaid = s.weeklyPaid + (ws to paidThisWeek + (q.cat to wr)))
-        gain = gain.copy(weeklyCat = q.cat, weeklyWon = wr)
+    // 주간 퀘스트: 목표 횟수를 채운 순간 그 몫을 받는다 (분류 묶음 또는 퀘스트별)
+    val ws = wk(today)
+    for (g in s.weeklyGoals().filter { id in it.questIds }) {
+        val paidThisWeek = s.weeklyPaid[ws] ?: emptyMap()
+        if (g.key !in paidThisWeek && s.wgDone(g) >= g.target) {
+            val wr = s.wgReward(g)
+            s = s.addSaved(wr).copy(weeklyPaid = s.weeklyPaid + (ws to paidThisWeek + (g.key to wr)))
+            gain = gain.copy(weeklyCat = q.cat, weeklyWon = gain.weeklyWon + wr)
+        }
     }
 
     // 오늘 퀘스트를 다 깼으면 연속 달성
@@ -262,12 +285,11 @@ fun AppState.uncomplete(id: Int): AppState {
         s = s.copy(streak = max(0, s.streak - 1), streakDay = s.prevStreakDay, streakBonusToday = 0).addSaved(-streakBonusToday)
     }
     if (q != null) {
-        val ws = weekStart(today)
-        val paid = s.weeklyPaid[ws] ?: emptyMap()
-        val w = s.weekly[q.cat]
-        val amt = paid[q.cat]
-        if (w != null && amt != null && s.weekDone(q.cat) < s.weekTarget(q.cat)) {
-            s = s.addSaved(-amt).copy(weeklyPaid = s.weeklyPaid + (ws to paid - q.cat))
+        val ws = wk(today)
+        for (g in s.weeklyGoals().filter { id in it.questIds }) {
+            val paid = s.weeklyPaid[ws] ?: emptyMap()
+            val amt = paid[g.key] ?: continue
+            if (s.wgDone(g) < g.target) s = s.addSaved(-amt).copy(weeklyPaid = s.weeklyPaid + (ws to paid - g.key))
         }
     }
     return s
@@ -339,8 +361,8 @@ fun AppState.deleteQuest(id: Int): AppState = copy(quests = quests.filterNot { i
 fun AppState.toggleQuestActive(id: Int): AppState =
     copy(quests = quests.map { if (it.id == id) it.copy(active = !it.active) else it })
 
-fun AppState.setWeekly(c: Cat, title: String, target: Int): AppState =
-    copy(weekly = weekly + (c to WeeklyQuest(title, target.coerceIn(1, 21))))
+fun AppState.setWeekly(c: Cat, title: String, target: Int, split: Boolean = false, each: Map<Int, Int> = emptyMap()): AppState =
+    copy(weekly = weekly + (c to WeeklyQuest(title, target.coerceIn(1, 21), split, each.mapValues { it.value.coerceIn(1, 14) })))
 
 // ───────────────────────── 목표 ─────────────────────────
 
@@ -392,9 +414,22 @@ fun AppState.sideDoneThisPeriod(x: SideQuest, t: Long = today): Boolean {
     val d = x.lastDoneDay ?: return false
     return when (x.period) {
         Period.DAILY -> d == t
-        Period.WEEKLY -> weekStart(d) == weekStart(t)
+        Period.WEEKLY -> wk(d) == wk(t)
         Period.MONTHLY -> monthKey(d) == monthKey(t)
     }
+}
+
+/** 실수로 누른 서브 퀘스트 체크 되돌리기 (이번 기간에 받은 보상을 뺀다) */
+fun AppState.uncheckSide(id: Int): AppState {
+    val x = side.firstOrNull { it.id == id } ?: return this
+    if (x.auto != null || !sideDoneThisPeriod(x)) return this
+    var s = copy(side = side.map { if (it.id == id) it.copy(lastDoneDay = null) else it })
+    when (x.kind) {
+        SideKind.XP -> s = s.copy(xp = max(0, s.xp - x.value))
+        SideKind.WON -> s = s.addSaved(-x.value.toLong())
+        SideKind.PCT -> {}
+    }
+    return s
 }
 
 fun AppState.checkSide(id: Int): Pair<AppState, Int> {
@@ -633,6 +668,25 @@ fun AppState.addManualIncome(from: String, amount: Long, nowMillis: Long, accoun
     val pay = Payment(nowMillis, from.ifBlank { "직접 입력" }, amount, "직접 입력", nowMillis, PayKind.INCOME, category = "입금",
         account = account, acctSure = true)
     return copy(pays = listOf(pay) + pays).applyPay(pay, 1)
+}
+
+// ───────────────────────── 가계부 초기화 ─────────────────────────
+
+/** 결제·입금·이체 기록을 모두 지운다. 계좌 잔액은 기록 전으로 되돌린다 */
+fun AppState.clearPays(): AppState {
+    var s = this
+    for (p in pays) s = s.applyPay(p, -1)
+    return s.copy(pays = emptyList(), quickN = 0, quickOk = 0)
+}
+
+/** 분류와 가게 기억을 지운다 (기록의 분류는 '분류 필요'로 돌아간다) */
+fun AppState.clearCats(): AppState =
+    copy(cats = emptyList(), memory = emptyMap(), pays = pays.map { if (it.kind == PayKind.SPEND) it.copy(category = null, auto = false) else it })
+
+/** 저금통 금액을 직접 고친다 (잘못 들어간 보너스 정리 등) */
+fun AppState.setSaved(n: Long): AppState {
+    val g = goal ?: return this
+    return copy(goal = g.copy(saved = n.coerceAtLeast(0), moved = g.moved.coerceAtMost(n.coerceAtLeast(0))))
 }
 
 /** 이번 달 계좌별 들어오고 나간 돈 (이체 포함) */

@@ -38,6 +38,12 @@ import androidx.compose.ui.unit.sp
 import com.zong.lifequest.domain.Account
 import com.zong.lifequest.domain.Alarm
 import com.zong.lifequest.domain.AppState
+import com.zong.lifequest.domain.setSaved
+import com.zong.lifequest.domain.clearCats
+import com.zong.lifequest.domain.clearPays
+import com.zong.lifequest.domain.wgReward
+import com.zong.lifequest.domain.wgDone
+import com.zong.lifequest.domain.weeklyGoals
 import com.zong.lifequest.domain.editPay
 import com.zong.lifequest.domain.addManualIncome
 import com.zong.lifequest.domain.switchKind
@@ -95,6 +101,10 @@ import com.zong.lifequest.domain.weekDone
 import com.zong.lifequest.domain.weekReward
 import com.zong.lifequest.domain.weekReport
 import com.zong.lifequest.domain.won
+import com.zong.lifequest.domain.wk
+import com.zong.lifequest.domain.weekAnchor
+import com.zong.lifequest.domain.weekRule
+import com.zong.lifequest.domain.weekRangeText
 import com.zong.lifequest.ui.theme.C
 import com.zong.lifequest.ui.theme.HudFamily
 import com.zong.lifequest.ui.theme.body
@@ -138,6 +148,7 @@ fun SheetContent(ui: UiState, s: AppState, sh: Sheet) {
             Sheet.SaveGoal -> SaveGoalSheet(ui, s)
             is Sheet.MonthReport -> MonthReportSheet(ui, s, sh.monthStart)
             Sheet.Settle -> SettleSheet(ui, s)
+            Sheet.LedgerReset -> LedgerResetSheet(ui, s)
             is Sheet.Spend -> SpendSheet(ui, s, sh.month, sh.offset)
         }
     }
@@ -209,7 +220,7 @@ private fun ColumnScope.QuestEditSheet(ui: UiState, s: AppState, id: Int) {
                 withStyle(SpanStyle(fontFamily = HudFamily, fontWeight = FontWeight.Bold, color = if (r.boost) st.cat.col else C.gold)) { append("+${won(r.won)}") }
                 append(" · ")
                 withStyle(SpanStyle(fontFamily = HudFamily, fontWeight = FontWeight.Bold, color = C.cy)) { append("+${r.xp} EXP") }
-                if (w != null) append(" · 주간 ${s.weekDone(st.cat)}/${s.weekTarget(st.cat)}")
+                s.weeklyGoals().firstOrNull { st.id in it.questIds }?.let { g -> append(" · 주간 ${s.wgDone(g)}/${g.target}") }
             },
             style = body(13.5.sp, color = C.soft),
         )
@@ -255,12 +266,12 @@ private fun ColumnScope.QuestDetailSheet(ui: UiState, s: AppState, id: Int) {
         Row { Text("보상", style = body(13.5.sp, color = C.soft), modifier = Modifier.weight(1f)); Text("+${won(r.won)} · +${r.xp} EXP", style = hud(14.sp, FontWeight.Bold, C.ink)) }
         Text("이 분류 몫 ${(r.share * 100).roundToInt()}%", style = body(12.sp, color = C.faint), modifier = Modifier.padding(top = 6.dp))
     }
-    if (w != null) {
-        val wd = s.weekDone(q.cat)
+    for (g in s.weeklyGoals().filter { id in it.questIds }) {
+        val wd = s.wgDone(g)
         Preview {
-            Row { Text(w.title, style = body(13.sp, color = C.ink), modifier = Modifier.weight(1f)); Text("$wd/${s.weekTarget(q.cat)}", style = hud(13.sp, FontWeight.Bold, C.ink)) }
+            Row { Text(g.title, style = body(13.sp, color = C.ink), modifier = Modifier.weight(1f)); Text("$wd/${g.target}", style = hud(13.sp, FontWeight.Bold, C.ink)) }
             Spacer(Modifier.height(8.dp))
-            HudBar(wd.toFloat() / s.weekTarget(q.cat), q.cat.col, height = 7.dp)
+            HudBar(wd.toFloat() / g.target, q.cat.col, height = 7.dp)
         }
     }
     Spacer(Modifier.height(16.dp))
@@ -288,25 +299,45 @@ private fun ColumnScope.WeeklySheet(ui: UiState, s: AppState, k: Cat) {
     val w = s.weekly[k] ?: return
     var title by remember(k) { mutableStateOf(w.title) }
     var target by remember(k) { mutableIntStateOf(w.target) }
+    var split by remember(k) { mutableStateOf(w.split) }
+    val qs = s.quests.filter { it.cat == k && it.active }
+    var each by remember(k) { mutableStateOf(qs.associate { it.id to (w.each[it.id] ?: it.days.size.coerceAtLeast(1)) }) }
     val n = s.catCount(k)
     Title("주간 퀘스트", "${k.abbr} · ${k.label}", k.col)
-    FieldLabel("이름")
-    Field(title, { title = it })
-    FieldLabel("주 몇 회")
-    ChipRow { for (v in 1..14) Chip("${v}회", target == v) { target = v } }
+    FieldLabel("어떻게 셀까요?")
+    ChipRow {
+        Chip("한 번에 묶기", !split) { split = false }
+        Chip("퀘스트마다 따로", split) { split = true }
+    }
+    Text(
+        if (split) "일일 퀘스트마다 주간 목표가 따로 생겨요. 보상은 이 분류 주간 보상을 퀘스트의 요일 수만큼 나눠 가져요"
+        else "이 분류 퀘스트(${qs.joinToString(", ") { it.title }})를 모두 합쳐서 세요",
+        style = body(12.sp, color = C.faint), modifier = Modifier.padding(top = 4.dp),
+    )
+    if (!split) {
+        FieldLabel("이름")
+        Field(title, { title = it })
+        FieldLabel("주 몇 회")
+        ChipRow { for (v in 1..14) Chip("${v}회", target == v) { target = v } }
+    } else {
+        for (q in qs) {
+            FieldLabel(q.title, trailing = "요일 ${q.days.size}개")
+            ChipRow { for (v in 1..7) Chip("${v}회", each[q.id] == v) { each = each + (q.id to v) } }
+        }
+    }
+    val preview = s.setWeekly(k, title, target, split, each)
     Preview {
-        Text(
-            buildAnnotatedString {
-                append("채우면 ")
-                withStyle(SpanStyle(fontFamily = HudFamily, fontWeight = FontWeight.Bold, color = C.gold)) { append("+${won(s.weekReward(k))}") }
-                if (target > n) withStyle(SpanStyle(color = C.red)) { append(" · 이 분류 퀘스트가 주 ${n}회뿐이에요") }
-            },
-            style = body(13.5.sp, color = C.soft),
-        )
+        for (g in preview.weeklyGoals().filter { it.cat == k }) {
+            Row {
+                Text(g.title, style = body(13.5.sp, color = C.soft), modifier = Modifier.weight(1f))
+                Text("+${won(preview.wgReward(g))}", style = hud(13.5.sp, FontWeight.Bold, C.gold))
+            }
+        }
+        if (!split && target > n) Text("이 분류 퀘스트가 주 ${n}회뿐이에요", style = body(12.5.sp, color = C.red))
     }
     Spacer(Modifier.height(16.dp))
     PressButton("저장", Modifier.fillMaxWidth(), big = true) {
-        ui.store.update { it.setWeekly(k, title.trim().ifEmpty { w.title }, target) }
+        ui.store.update { it.setWeekly(k, title.trim().ifEmpty { w.title }, target, split, each) }
         ui.close(); ui.toast("주간 퀘스트를 저장했어요")
     }
 }
@@ -319,6 +350,7 @@ private fun ColumnScope.GoalSheet(ui: UiState, s: AppState) {
     val g = s.goal
     var name by remember { mutableStateOf(g?.name ?: "") }
     var price by remember { mutableStateOf((g?.price ?: 100_000).toString()) }
+    var saved by remember { mutableStateOf((g?.saved ?: 0).toString()) }
     var start by remember { mutableStateOf(g?.startDay ?: s.today) }
     var until by remember { mutableStateOf(g?.untilDay ?: (s.today + 44)) }
     Title("목표")
@@ -326,6 +358,10 @@ private fun ColumnScope.GoalSheet(ui: UiState, s: AppState) {
     Field(name, { name = it }, placeholder = "예: 무선 이어폰")
     FieldLabel("가격(원)")
     Field(price, { price = it }, number = true)
+    if (g != null) {
+        FieldLabel("저금통에 모인 돈(원)", trailing = "잘못 들어간 돈은 여기서 고쳐요")
+        Field(saved, { saved = it.filter { c -> c.isDigit() } }, number = true)
+    }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Column(Modifier.weight(1f)) {
             FieldLabel("시작")
@@ -362,7 +398,7 @@ private fun ColumnScope.GoalSheet(ui: UiState, s: AppState) {
     }
     Spacer(Modifier.height(16.dp))
     PressButton("저장", Modifier.fillMaxWidth(), big = true) {
-        ui.store.update { it.setGoal(name.trim().ifEmpty { "새 목표" }, pr.coerceAtLeast(1000), start, until) }
+        ui.store.update { it.setGoal(name.trim().ifEmpty { "새 목표" }, pr.coerceAtLeast(1000), start, until).let { st -> saved.toLongOrNull()?.let { v -> if (g != null && v != g.saved) st.setSaved(v) else st } ?: st } }
         p.haptic(Haptic.SUCCESS)
         ui.close(); ui.toast("목표를 정했어요")
     }
@@ -422,21 +458,25 @@ private fun ColumnScope.SaveGoalSheet(ui: UiState, s: AppState) {
     val p = LocalPlatform.current
     var budget by remember { mutableStateOf(s.budget.toString()) }
     var tgt by remember { mutableStateOf(s.saveGoal.toString()) }
-    Title("생활비와 절약 목표")
+    Title("생활비와 남길 돈")
     FieldLabel("한 달 생활비(원)")
     Field(budget, { budget = it }, number = true)
-    FieldLabel("한 달에 남기고 싶은 돈(원)")
+    FieldLabel("그중 남길 돈(원)")
     Field(tgt, { tgt = it }, number = true)
     val b = budget.toLongOrNull() ?: 0
     val t = tgt.toLongOrNull()?.coerceAtLeast(1) ?: 1
     val preview = s.copy(budget = b, saveGoal = t)
+    val cap = (b - t).coerceAtLeast(0)
     Preview {
-        Text("남긴 돈의 20%에서 시작해서 절약 목표에 가까울수록 50%까지, 목표를 넘긴 부분은 60%를 쳐줘요. 상한은 저금통 목표 금액의 20%예요.", style = body(13.sp, color = C.soft))
+        Text("이번 달은 ${won(cap)} 안에서 쓰기", style = body(15.sp, FontWeight.Bold, C.ink))
+        Text("하루 약 ${won(cap / 30)} · 가계부에서 오늘까지 적정 지출과 이 속도면 월말에 얼마 남는지 보여줘요", style = body(13.sp, color = C.soft), modifier = Modifier.padding(top = 2.dp))
+        Spacer(Modifier.height(10.dp))
+        Text("월말에 남은 생활비는 절약 보너스로 저금통에 들어가요. 남길 돈에 가까울수록 더 후하게 쳐줘요.", style = body(13.sp, color = C.soft))
         Spacer(Modifier.height(8.dp))
         for (k in listOf(0.5, 1.0, 1.5)) {
             val left = (t * k).toLong()
             Row {
-                Text("${won(left)} 남기면 (${(k * 100).roundToInt()}%)", style = body(13.sp, color = C.soft), modifier = Modifier.weight(1f))
+                Text("${won(left)} 남기면", style = body(13.sp, color = C.soft), modifier = Modifier.weight(1f))
                 Text("+${won(preview.budgetBonus(left))}", style = hud(13.sp, FontWeight.Bold, C.gold))
             }
         }
@@ -865,7 +905,7 @@ private fun ColumnScope.MeSheet(ui: UiState, s: AppState) {
     }
 
     Text("보상", style = body(13.sp, FontWeight.Bold, C.soft), modifier = Modifier.padding(top = 18.dp, bottom = 4.dp))
-    ListRow("생활비 · 절약 목표", "${s.budget / 10_000}만 · ${s.saveGoal / 10_000}만") { ui.open(Sheet.SaveGoal) }
+    ListRow("생활비 · 남길 돈", "${s.budget / 10_000}만 중 ${s.saveGoal / 10_000}만") { ui.open(Sheet.SaveGoal) }
     ListRow("월급 나눠 담기 규칙", s.split.joinToString(" · ") { "${it.amount / 10_000}" }) { ui.open(Sheet.SplitRules) }
 
     Text("연결", style = body(13.sp, FontWeight.Bold, C.soft), modifier = Modifier.padding(top = 18.dp, bottom = 4.dp))
@@ -897,8 +937,8 @@ private fun ColumnScope.MeSheet(ui: UiState, s: AppState) {
         ui.store.update { it.copy(settings = it.settings.copy(questReminder = !it.settings.questReminder)) }
         p.rescheduleAlarms()
     }
-    ListRow("이번 주 리포트") { ui.open(Sheet.Report(com.zong.lifequest.domain.weekStart(s.today))) }
-    ListRow("지난주 리포트") { ui.open(Sheet.Report(com.zong.lifequest.domain.weekStart(s.today) - 7)) }
+    ListRow("이번 주 리포트") { ui.open(Sheet.Report(s.wk())) }
+    ListRow("지난주 리포트") { ui.open(Sheet.Report(s.wk() - 7)) }
     ListRow("이번 달 리포트") { ui.open(Sheet.MonthReport(LocalDate.ofEpochDay(s.today).withDayOfMonth(1).toEpochDay())) }
     ListRow("지난달 리포트") { ui.open(Sheet.MonthReport(LocalDate.ofEpochDay(s.today).withDayOfMonth(1).minusMonths(1).toEpochDay())) }
     ListRow("저금통 정산", "매달 ${s.settleDay}일 · ${won(s.toSettle())}") { ui.open(Sheet.Settle) }
@@ -1149,4 +1189,26 @@ private fun ReportTile(label: String, value: String, color: Color, modifier: Mod
         Text(label, style = body(12.sp, color = C.soft))
         Text(value, style = hud(18.sp, FontWeight.Bold, color), maxLines = 1)
     }
+}
+
+@Composable
+private fun ColumnScope.LedgerResetSheet(ui: UiState, s: AppState) {
+    var ask by remember { mutableStateOf<Int?>(null) }
+    Title("가계부 정리", "하나씩 골라서 초기화해요. 퀘스트와 저금통은 그대로예요")
+    @Composable
+    fun Item(i: Int, title: String, sub: String, run: (AppState) -> AppState, done: String) {
+        Text(title, style = body(14.5.sp, FontWeight.Bold, C.ink), modifier = Modifier.padding(top = 14.dp))
+        Text(sub, style = body(12.5.sp, color = C.soft), modifier = Modifier.padding(top = 2.dp, bottom = 8.dp))
+        val on = ask == i
+        PressButton(if (on) "정말요? 한 번 더 누르면 지워요" else "초기화", Modifier.fillMaxWidth(), color = if (on) C.red else C.pn2, shadow = C.bg, textColor = if (on) Color.White else C.ink) {
+            if (!on) { ask = i; return@PressButton }
+            ui.store.update(run); ask = null; ui.toast(done)
+        }
+    }
+    Item(0, "결제·입금·이체 기록 모두 지우기", "기록 ${s.pays.size}개. 계좌 잔액은 기록 전으로 돌아가요", { it.clearPays() }, "기록을 모두 지웠어요")
+    Item(1, "분류와 가게 기억 지우기", "분류 ${s.cats.size}개, 기억한 가게 ${s.memory.size}곳. 기록은 남고 '분류 필요'로 돌아가요", { it.clearCats() }, "분류를 비웠어요")
+    Item(2, "계좌 잔액 0으로", "계좌 ${s.accounts.size}개의 잔액만 0원으로 (계좌와 알림 단어는 남아요)", { st -> st.copy(accounts = st.accounts.map { a -> a.copy(balance = 0, syncedAt = null) }) }, "잔액을 0원으로 맞췄어요")
+    Item(3, "이번 달 월급 나눠 담기 다시 하기", "나눠 담기 진행 상황만 처음으로", { st -> st.copy(splitRun = null) }, "나눠 담기를 처음으로 돌렸어요")
+    Spacer(Modifier.height(12.dp))
+    Text("기록 하나만 고치거나 지울 때는 그 기록을 눌러요 (이름·금액, 지출↔수입, 계좌, 분류, 지우기)", style = body(12.sp, color = C.faint))
 }

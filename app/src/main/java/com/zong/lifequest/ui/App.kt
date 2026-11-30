@@ -94,6 +94,7 @@ sealed interface Sheet {
     data object SaveGoal : Sheet
     data class MonthReport(val monthStart: Long) : Sheet
     data object Settle : Sheet
+    data object LedgerReset : Sheet
     data class Spend(val month: Boolean, val offset: Int) : Sheet
 }
 

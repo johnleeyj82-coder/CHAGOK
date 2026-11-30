@@ -36,6 +36,16 @@ fun dayOf(epochDay: Long): Int = LocalDate.ofEpochDay(epochDay).dayOfWeek.value
 
 fun weekStart(epochDay: Long): Long = LocalDate.ofEpochDay(epochDay).with(DayOfWeek.MONDAY).toEpochDay()
 
+/** 시작일을 기준으로 7일씩 끊은 주의 첫날. 12/1(화)에 시작하면 매주 화~월. anchor 가 0이면 월~일. */
+fun weekStart(epochDay: Long, anchor: Long): Long =
+    if (anchor <= 0) weekStart(epochDay) else anchor + Math.floorDiv(epochDay - anchor, 7L) * 7L
+
+/** 주 기준일: 목표 시작일, 없으면 기록 시작일 */
+val AppState.weekAnchor: Long get() = goal?.startDay ?: since
+
+/** 이 앱의 '한 주' 첫날 (시작일 기준) */
+fun AppState.wk(epochDay: Long = today): Long = weekStart(epochDay, weekAnchor)
+
 fun monthKey(epochDay: Long): String {
     val d = LocalDate.ofEpochDay(epochDay)
     return "%04d-%02d".format(d.year, d.monthValue)
@@ -138,9 +148,9 @@ fun AppState.questsOn(epochDay: Long): List<Quest> {
 
 fun AppState.isDone(id: Int): Boolean = doneToday.containsKey(id)
 
-/** 이번 주(월~일) 그 분류 완료 횟수 */
+/** 이번 주(시작일 기준 7일) 그 분류 완료 횟수 */
 fun AppState.weekDone(c: Cat, todayDay: Long = today): Int {
-    val ws = weekStart(todayDay)
+    val ws = wk(todayDay)
     val ids = quests.filter { it.cat == c }.map { it.id }.toSet()
     return doneLog.filterKeys { it in ws..todayDay }.values.sumOf { l -> l.count { it in ids } }
 }
@@ -210,3 +220,20 @@ fun questMeta(q: Quest): String = listOfNotNull(
 
 /** 스탯 5점 단계 수 (0~4) */
 fun tierCount(s: Int): Int = floor(s / 5.0).toInt().coerceIn(0, 4)
+
+/** "12/1(화) 시작 · 매주 화~월" */
+fun AppState.weekRule(): String {
+    val a = weekAnchor
+    if (a <= 0) return "매주 월~일"
+    val d = LocalDate.ofEpochDay(a)
+    val first = dayName(dayOf(a))
+    val last = dayName(dayOf(a + 6))
+    return "${d.monthValue}/${d.dayOfMonth}($first) 시작 · 매주 $first~$last"
+}
+
+/** "이번 주 12/1~12/7" */
+fun AppState.weekRangeText(): String {
+    val ws = wk()
+    val a = LocalDate.ofEpochDay(ws); val b = LocalDate.ofEpochDay(ws + 6)
+    return "이번 주 ${a.monthValue}/${a.dayOfMonth}~${b.monthValue}/${b.dayOfMonth}"
+}
