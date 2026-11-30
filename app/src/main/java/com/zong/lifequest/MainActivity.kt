@@ -125,10 +125,14 @@ class MainActivity : ComponentActivity() {
 
     private var lastUpdateCheck = 0L
 
-    /** 앱을 열 때 새 버전이 있는지 본다 (3시간에 한 번) */
+    /**
+     * 앱을 열 때마다 새 버전이 있는지 본다.
+     * 화면을 잠깐 껐다 켜는 것까지 매번 묻지 않게 1분 안의 재확인은 건너뛴다 (GitHub 무료 한도: 시간당 60번).
+     * 실패하면 조용히 넘어간다.
+     */
     private fun checkUpdate() {
         val now = System.currentTimeMillis()
-        if (now - lastUpdateCheck < 3 * 60 * 60_000L) return
+        if (now - lastUpdateCheck < 60_000L) return
         lastUpdateCheck = now
         val mine = runCatching {
             val pi = packageManager.getPackageInfo(packageName, 0)
