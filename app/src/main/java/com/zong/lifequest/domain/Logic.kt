@@ -473,7 +473,7 @@ fun AppState.receive(p: ParsedPay, nowMillis: Long, id: Long = nowMillis): Pair<
 
     if (p.kind == PayKind.INCOME) {
         val pay = Payment(id, p.merchant.ifBlank { "입금" }, p.amount, p.source, nowMillis, PayKind.INCOME,
-            account = matched, acctHint = p.acct, balanceAfter = p.balance)
+            account = matched, acctHint = p.acct, balanceAfter = p.balance, acctSure = matched != null)
         s = s.copy(pays = listOf(pay) + s.pays, quickN = s.quickN + 1).applyPay(pay, 1).syncBalance(matched, p.balance, nowMillis)
         val t = s.pairTransfer(pay)
         return if (t != null) t to PayOutcome.TRANSFER else s to PayOutcome.INCOME
@@ -481,7 +481,8 @@ fun AppState.receive(p: ParsedPay, nowMillis: Long, id: Long = nowMillis): Pair<
 
     val known = memory[p.merchant]
     val pay = Payment(id, p.merchant.ifBlank { "알 수 없는 가게" }, p.amount, p.source, nowMillis, PayKind.SPEND,
-        category = known, auto = known != null, account = matched ?: s.livingAccount(), acctHint = p.acct, balanceAfter = p.balance)
+        category = known, auto = known != null, account = matched ?: s.livingAccount(), acctHint = p.acct, balanceAfter = p.balance,
+        acctSure = matched != null)
     s = s.copy(pays = listOf(pay) + s.pays, quickN = s.quickN + 1).applyPay(pay, 1).syncBalance(matched, p.balance, nowMillis)
     if (matched != null) s.pairTransfer(pay)?.let { return it to PayOutcome.TRANSFER }
     if (known != null) s = s.copy(quickOk = s.quickOk + 1)
@@ -498,7 +499,7 @@ private fun AppState.pairTransfer(x: Payment): AppState? {
     } ?: return null
     val out = if (x.kind == PayKind.SPEND) x else y
     val inn = if (x.kind == PayKind.SPEND) y else x
-    val t = out.copy(kind = PayKind.TRANSFER, toAccount = inn.account, merchant = "${out.account} → ${inn.account}", category = "이체", held = false, auto = true)
+    val t = out.copy(kind = PayKind.TRANSFER, toAccount = inn.account, acctSure = true, merchant = "${out.account} → ${inn.account}", category = "이체", held = false, auto = true)
     // 잔액은 양쪽 거래로 이미 맞춰져 있으니 목록만 합친다
     return copy(
         pays = pays.filterNot { it.id == inn.id }.map { if (it.id == out.id) t else it },
@@ -533,7 +534,7 @@ private fun AppState.learnHint(account: String, hint: String): AppState {
 /** 결제·입금의 계좌를 직접 고른다. 잔액을 옮기고, 알림 단서를 그 계좌로 기억한다 */
 fun AppState.setPayAccount(payId: Long, account: String?): AppState {
     val p = pays.firstOrNull { it.id == payId } ?: return this
-    val np = p.copy(account = account)
+    val np = p.copy(account = account, acctSure = account != null)
     var s = applyPay(p, -1).copy(pays = pays.map { if (it.id == payId) np else it }).applyPay(np, 1)
     if (account != null) s = s.learnHint(account, p.acctHint.ifBlank { p.source })
     return s
@@ -544,7 +545,7 @@ fun AppState.makeTransfer(payId: Long, from: String, to: String, fromNotice: Boo
     val p = pays.firstOrNull { it.id == payId } ?: return this
     if (from == to) return this
     val wasPending = p.category == null || p.held
-    val np = p.copy(kind = PayKind.TRANSFER, account = from, toAccount = to, category = "이체", held = false, ignored = false, auto = false)
+    val np = p.copy(kind = PayKind.TRANSFER, account = from, toAccount = to, category = "이체", held = false, ignored = false, auto = false, acctSure = true)
     var s = applyPay(p, -1).copy(pays = pays.map { if (it.id == payId) np else it }).applyPay(np, 1)
     val mine = if (p.kind == PayKind.INCOME) to else from
     s = s.learnHint(mine, p.acctHint.ifBlank { p.source }).autoSplit(np)
@@ -584,7 +585,7 @@ fun AppState.deletePay(payId: Long): AppState {
 
 fun AppState.addManualPay(merchant: String, amount: Long, cat: String?, nowMillis: Long, account: String? = null): AppState {
     val pay = Payment(nowMillis, merchant.ifBlank { "직접 입력" }, amount, "직접 입력", nowMillis, PayKind.SPEND, category = cat,
-        account = account ?: livingAccount())
+        account = account ?: livingAccount(), acctSure = true)
     var s = copy(pays = listOf(pay) + pays).applyPay(pay, 1)
     if (cat != null && s.cats.none { it.name == cat }) s = s.copy(cats = s.cats + LedgerCat(cat, LEDGER_COLORS[s.cats.size % LEDGER_COLORS.size]))
     return s

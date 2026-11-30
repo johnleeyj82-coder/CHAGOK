@@ -245,6 +245,7 @@ class MainActivity : ComponentActivity() {
                 alarmVolumeZero = am.getStreamVolume(AudioManager.STREAM_ALARM) == 0,
                 notifListener = notifListenerOn(),
                 location = WeatherRepo.hasPermission(this@MainActivity),
+                overlay = Settings.canDrawOverlays(this@MainActivity),
             )
         }
 
@@ -262,6 +263,10 @@ class MainActivity : ComponentActivity() {
             if (Build.VERSION.SDK_INT >= 31) runCatching {
                 startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:$packageName")))
             }
+        }
+
+        override fun openOverlaySettings() {
+            runCatching { startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))) }
         }
 
         override fun openFullScreenSettings() {

@@ -71,6 +71,30 @@ object Notifier {
         ctx.getSystemService(NotificationManager::class.java).notify(nid, n)
     }
 
+    /**
+     * 전체 화면 모드: 알람처럼 기록 창을 바로 띄운다.
+     * '다른 앱 위에 표시'가 켜져 있으면 쓰던 앱 위로 곧장 열고,
+     * 아니면 전체 화면 알림(잠금 화면에서는 바로 열림, 사용 중에는 위쪽 팝업)으로 띄운다.
+     */
+    fun payFull(ctx: Context, p: Payment, income: Boolean) {
+        val nid = payNotifId(p.id)
+        val i = PayActivity.intent(ctx, p.id, income)
+        if (android.provider.Settings.canDrawOverlays(ctx)) {
+            if (runCatching { ctx.startActivity(i) }.isSuccess) return
+        }
+        val full = PendingIntent.getActivity(ctx, nid, i, flags())
+        val n = Notification.Builder(ctx, CH_PAY)
+            .setSmallIcon(R.drawable.ic_stat_quest)
+            .setContentTitle((if (income) "입금 " else "${p.merchant} ") + won(p.amount))
+            .setContentText("눌러서 바로 기록")
+            .setCategory(Notification.CATEGORY_REMINDER)
+            .setFullScreenIntent(full, true)
+            .setContentIntent(full)
+            .setAutoCancel(true)
+            .build()
+        ctx.getSystemService(NotificationManager::class.java).notify(nid, n)
+    }
+
     fun payAuto(ctx: Context, p: Payment) {
         val nid = payNotifId(p.id)
         val open = openApp(ctx, nid) { it.putExtra(MainActivity.EXTRA_PAY, p.id).putExtra(MainActivity.EXTRA_FROM_NOTICE, false) }

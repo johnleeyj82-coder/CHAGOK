@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.sp
 import com.zong.lifequest.domain.Account
 import com.zong.lifequest.domain.Alarm
 import com.zong.lifequest.domain.AppState
+import com.zong.lifequest.domain.PayAlert
 import com.zong.lifequest.domain.questsOn
 import com.zong.lifequest.domain.settle
 import com.zong.lifequest.domain.toSettle
@@ -519,7 +520,9 @@ private fun ColumnScope.PaySheet(ui: UiState, s: AppState, id: Long, fromNotice:
         }
     }
     Spacer(Modifier.height(16.dp))
-    PressButton("기록", Modifier.fillMaxWidth(), big = true, enabled = (sel != null && !adding) || (adding && nm.isNotBlank())) {
+    val acctOk = s.accounts.isEmpty() || pay.acctSure
+    if (!acctOk) Text("나간 계좌를 먼저 골라 주세요", style = body(12.5.sp, FontWeight.Bold, C.red), modifier = Modifier.padding(bottom = 6.dp))
+    PressButton("기록", Modifier.fillMaxWidth(), big = true, enabled = acctOk && ((sel != null && !adding) || (adding && nm.isNotBlank()))) {
         val cat = if (adding) nm.trim() else sel ?: return@PressButton
         ui.store.update { it.classify(id, cat, if (adding) col else null, fromNotice) }
         p.haptic(Haptic.TICK); p.sfx(Sfx.TAP)
@@ -544,7 +547,7 @@ private fun ColumnScope.AccountBlock(ui: UiState, s: AppState, pay: Payment, fro
     var moving by remember(pay.id) { mutableStateOf(false) }
     FieldLabel(if (income) "들어온 계좌" else "나간 계좌")
     ChipRow {
-        for (a in s.accounts) Chip(a.name, pay.account == a.name) { ui.store.update { it.setPayAccount(pay.id, if (pay.account == a.name) null else a.name) } }
+        for (a in s.accounts) Chip(a.name, pay.acctSure && pay.account == a.name) { ui.store.update { it.setPayAccount(pay.id, a.name) } }
     }
     if (pay.balanceAfter != null) Text("알림 속 잔액 ${won(pay.balanceAfter)}", style = body(12.sp, color = C.aq), modifier = Modifier.padding(top = 6.dp))
     Spacer(Modifier.height(8.dp))
@@ -554,7 +557,7 @@ private fun ColumnScope.AccountBlock(ui: UiState, s: AppState, pay: Payment, fro
         FieldLabel(if (income) "어느 계좌에서 왔나요" else "어느 계좌로 갔나요")
         ChipRow {
             for (a in s.accounts.filter { it.name != pay.account }) Chip(a.name, false) {
-                val mine = pay.account ?: s.accounts.first().name
+                val mine = pay.account?.takeIf { pay.acctSure } ?: run { ui.toast(if (income) "들어온 계좌를 먼저 골라 주세요" else "나간 계좌를 먼저 골라 주세요"); return@Chip }
                 val (from, to) = if (income) a.name to mine else mine to a.name
                 ui.store.update { it.makeTransfer(pay.id, from, to, fromNotice) }
                 ui.close(); ui.toast("이체로 기록했어요: $from → $to")
@@ -573,7 +576,9 @@ private fun ColumnScope.IncomeSheet(ui: UiState, s: AppState, id: Long, fromNoti
     AccountBlock(ui, s, pay, fromNotice)
     if (salary) Preview { Text("월급으로 보여요. 기록하면 생활비·주식·저축으로 나눠 담기를 시작해요.", style = body(13.5.sp, color = C.soft)) }
     Spacer(Modifier.height(16.dp))
-    PressButton(if (salary) "기록하고 나눠 담기" else "기록", Modifier.fillMaxWidth(), big = true) {
+    val acctOk = s.accounts.isEmpty() || pay.acctSure
+    if (!acctOk) Text("들어온 계좌를 먼저 골라 주세요", style = body(12.5.sp, FontWeight.Bold, C.red), modifier = Modifier.padding(bottom = 6.dp))
+    PressButton(if (salary) "기록하고 나눠 담기" else "기록", Modifier.fillMaxWidth(), big = true, enabled = acctOk) {
         ui.store.update { it.recordIncome(id, fromNotice) }
         if (salary) ui.open(Sheet.Split) else { ui.close(); ui.toast("입금으로 기록했어요") }
     }
@@ -806,6 +811,24 @@ private fun ColumnScope.MeSheet(ui: UiState, s: AppState) {
 
     Text("연결", style = body(13.sp, FontWeight.Bold, C.soft), modifier = Modifier.padding(top = 18.dp, bottom = 4.dp))
     ListRow("결제·입금 알림 읽기", if (h.notifListener) "켜짐" else "꺼짐") { p.openNotifListenerSettings() }
+    FieldLabel("결제·입금이 오면")
+    ChipRow {
+        for ((k, label) in listOf(PayAlert.POPUP to "팝업 알림", PayAlert.FULL to "전체 화면", PayAlert.OFF to "알리지 않기")) {
+            Chip(label, s.settings.payAlert == k) { ui.store.update { it.copy(settings = it.settings.copy(payAlert = k)) } }
+        }
+    }
+    Text(
+        when (s.settings.payAlert) {
+            PayAlert.POPUP -> "알림창에 무시 · 보류 · 기록 버튼이 떠요"
+            PayAlert.FULL -> "알람처럼 차곡이 전체 화면으로 켜지고, 기록하면 쓰던 앱으로 돌아가요"
+            PayAlert.OFF -> "알림 없이 가계부의 '분류가 필요해요'에 쌓여요"
+        },
+        style = body(12.sp, color = C.faint), modifier = Modifier.padding(top = 4.dp, bottom = 4.dp),
+    )
+    if (s.settings.payAlert == PayAlert.FULL) {
+        ListRow("다른 앱 위에 표시", if (h.overlay) "켜짐" else "꺼짐 · 눌러서 켜기") { p.openOverlaySettings() }
+        ListRow("전체 화면으로 띄우기", if (h.fullScreen) "켜짐" else "꺼짐 · 눌러서 켜기") { p.openFullScreenSettings() }
+    }
     ListRow("날씨 위치", if (h.location) "켜짐" else "꺼짐") { p.requestLocation() }
 
     Text("앱", style = body(13.sp, FontWeight.Bold, C.soft), modifier = Modifier.padding(top = 18.dp, bottom = 4.dp))

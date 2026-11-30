@@ -108,6 +108,8 @@ data class Payment(
     val acctHint: String = "",
     /** 알림에 찍힌 거래 후 잔액 */
     val balanceAfter: Long? = null,
+    /** 계좌를 알림 단어로 알아봤거나 직접 골랐음 (아니면 기록 전에 골라야 한다) */
+    val acctSure: Boolean = false,
 )
 
 @Serializable
@@ -185,7 +187,19 @@ data class Settings(
     val haptics: Boolean = true,
     val questReminder: Boolean = true,
     val onboarded: Boolean = false,
+    /** 결제·입금 알림을 어떻게 띄울지 */
+    val payAlert: PayAlert = PayAlert.POPUP,
 )
+
+@Serializable
+enum class PayAlert {
+    /** 알림창 팝업 (무시·보류·기록 버튼) */
+    POPUP,
+    /** 알람처럼 전체 화면으로 바로 기록 */
+    FULL,
+    /** 알림 없이 가계부에만 쌓기 */
+    OFF,
+}
 
 @Serializable
 data class AppState(

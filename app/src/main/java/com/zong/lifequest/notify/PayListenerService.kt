@@ -42,6 +42,8 @@ class PayListenerService : NotificationListenerService() {
         val now = System.currentTimeMillis()
         val outcome = store.updateWith { it.receive(parsed, now, now) }
         store.flush()
+        val mode = store.value.settings.payAlert
+        if (mode == com.zong.lifequest.domain.PayAlert.OFF) return
         if (outcome == PayOutcome.TRANSFER) {
             val t = store.value.pays.filter { it.kind == com.zong.lifequest.domain.PayKind.TRANSFER }.maxByOrNull { it.timeMillis } ?: return
             Notifier.transfer(this, t)
@@ -49,9 +51,10 @@ class PayListenerService : NotificationListenerService() {
         }
         val pay = store.value.pays.firstOrNull { it.id == now } ?: return
         when (outcome) {
-            PayOutcome.NEW -> Notifier.payNew(this, pay)
-            PayOutcome.AUTO -> Notifier.payAuto(this, pay)
-            PayOutcome.INCOME -> Notifier.income(this, pay, store.value.looksLikeSalary(pay))
+            PayOutcome.NEW -> if (mode == com.zong.lifequest.domain.PayAlert.FULL) Notifier.payFull(this, pay, false) else Notifier.payNew(this, pay)
+            // 자동 기록이어도 계좌를 아직 모르면 고르게 한다
+            PayOutcome.AUTO -> if (mode == com.zong.lifequest.domain.PayAlert.FULL && !pay.acctSure && store.value.accounts.isNotEmpty()) Notifier.payFull(this, pay, false) else Notifier.payAuto(this, pay)
+            PayOutcome.INCOME -> if (mode == com.zong.lifequest.domain.PayAlert.FULL) Notifier.payFull(this, pay, true) else Notifier.income(this, pay, store.value.looksLikeSalary(pay))
             else -> {}
         }
     }

@@ -16,6 +16,8 @@ data class Health(
     val alarmVolumeZero: Boolean = false,
     val notifListener: Boolean = false,
     val location: Boolean = false,
+    /** 다른 앱 위에 표시 (결제 전체 화면을 쓰던 앱 위로 바로 띄울 때) */
+    val overlay: Boolean = false,
 )
 
 /**
@@ -51,6 +53,7 @@ interface Platform {
     fun toast(msg: String)
     /** Obtainium 이 있으면 열고, 없으면 릴리스 페이지를 연다 */
     fun openUpdate(url: String)
+    fun openOverlaySettings() {}
 }
 
 val LocalPlatform = staticCompositionLocalOf<Platform> { error("Platform not provided") }

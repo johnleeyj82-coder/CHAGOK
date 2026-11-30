@@ -89,4 +89,15 @@ class LedgerAccountTest {
         assertEquals("주거래", s.pays.first().account)
         assertEquals("주거래", s.split.first().account)
     }
+
+    @Test fun accountMustBeConfirmed() {
+        var s = st()
+        s = s.receive(ParsedPay(9_000, "식당", "모르는카드", PayKind.SPEND, acct = "모르는카드 0000"), now).first
+        val p = s.pays.first()
+        assertEquals(false, p.acctSure)
+        s = s.setPayAccount(p.id, "생활비 통장")
+        assertEquals(true, s.pays.first().acctSure)
+        val m = st().receive(ParsedPay(9_000, "식당", "우리은행", PayKind.SPEND, acct = "우리 1234"), now).first
+        assertEquals(true, m.pays.first().acctSure)
+    }
 }
