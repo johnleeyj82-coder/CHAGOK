@@ -38,6 +38,13 @@ import androidx.compose.ui.unit.sp
 import com.zong.lifequest.domain.Account
 import com.zong.lifequest.domain.Alarm
 import com.zong.lifequest.domain.AppState
+import com.zong.lifequest.domain.questsOn
+import com.zong.lifequest.domain.settle
+import com.zong.lifequest.domain.toSettle
+import com.zong.lifequest.domain.monthReport
+import com.zong.lifequest.domain.difficultyTips
+import com.zong.lifequest.domain.postpone
+import com.zong.lifequest.domain.canPostpone
 import com.zong.lifequest.domain.Payment
 import com.zong.lifequest.domain.saveAccounts
 import com.zong.lifequest.domain.makeTransfer
@@ -125,6 +132,8 @@ fun SheetContent(ui: UiState, s: AppState, sh: Sheet) {
             Sheet.Credits -> CreditsSheet()
             is Sheet.Report -> ReportSheet(ui, s, sh.weekStart)
             Sheet.SaveGoal -> SaveGoalSheet(ui, s)
+            is Sheet.MonthReport -> MonthReportSheet(ui, s, sh.monthStart)
+            Sheet.Settle -> SettleSheet(ui, s)
             is Sheet.Spend -> SpendSheet(ui, s, sh.month, sh.offset)
         }
     }
@@ -252,11 +261,20 @@ private fun ColumnScope.QuestDetailSheet(ui: UiState, s: AppState, id: Int) {
     }
     Spacer(Modifier.height(16.dp))
     val done = s.isDone(id)
-    val today = q.active && LocalDate.ofEpochDay(s.today).dayOfWeek.value in q.days
+    val today = s.questsOn(s.today).any { it.id == id }
     if (today) PressButton(if (done) "완료 취소" else "완료하기", Modifier.fillMaxWidth(), big = true, color = if (done) C.pn2 else C.amb, textColor = if (done) C.ink else C.onAmb) {
         ui.close()
         ui.clearQuest(id, p)
     } else Text("오늘은 이 퀘스트가 없는 날이에요", style = body(13.sp, color = C.soft))
+    if (today && s.canPostpone(id)) {
+        Spacer(Modifier.height(8.dp))
+        GhostButton("내일로 미루기", Modifier.fillMaxWidth()) {
+            ui.store.update { it.postpone(id) }
+            p.haptic(Haptic.TICK)
+            ui.close(); ui.toast("내일로 미뤘어요. 오늘 일정에서 빠져서 연속 달성은 지켜져요")
+        }
+        Text("하루 2개까지, 한 번 미룬 퀘스트는 다시 미룰 수 없어요", style = body(11.5.sp, color = C.faint), modifier = Modifier.padding(top = 4.dp))
+    }
     Spacer(Modifier.height(12.dp))
     ListRow("퀘스트 수정") { ui.open(Sheet.QuestEdit(id)) }
 }
@@ -799,6 +817,10 @@ private fun ColumnScope.MeSheet(ui: UiState, s: AppState) {
     }
     ListRow("이번 주 리포트") { ui.open(Sheet.Report(com.zong.lifequest.domain.weekStart(s.today))) }
     ListRow("지난주 리포트") { ui.open(Sheet.Report(com.zong.lifequest.domain.weekStart(s.today) - 7)) }
+    ListRow("이번 달 리포트") { ui.open(Sheet.MonthReport(LocalDate.ofEpochDay(s.today).withDayOfMonth(1).toEpochDay())) }
+    ListRow("지난달 리포트") { ui.open(Sheet.MonthReport(LocalDate.ofEpochDay(s.today).withDayOfMonth(1).minusMonths(1).toEpochDay())) }
+    ListRow("저금통 정산", "매달 ${s.settleDay}일 · ${won(s.toSettle())}") { ui.open(Sheet.Settle) }
+    ListRow("자동 백업 (구글 드라이브)", "폰 설정에서 켜기") { p.toast("설정 → 계정 및 백업 → Google 드라이브 백업을 켜면 차곡 데이터도 함께 백업돼요") }
     ListRow("백업 파일로 내보내기") { p.exportBackup() }
     ListRow("백업 파일 불러오기") { p.importBackup() }
     ListRow("만든 사람·출처") { ui.open(Sheet.Credits) }
@@ -863,7 +885,9 @@ private fun ColumnScope.AlarmSheet(ui: UiState, s: AppState, id: Int) {
     SoundOption(Ic.music, "내 음악 파일", if (st.sound == SoundKind.FILE) st.soundName else "mp3 고르기 · 알람 음량으로 울려요", st.sound == SoundKind.FILE) {
         p.pickAudioFile { uri, name -> st = st.copy(sound = SoundKind.FILE, soundUri = uri, soundName = name) }
     }
-    SoundOption(Ic.spot, "Spotify", "선택 사항 · 다음 업데이트에서 연결해요", false, enabled = false) {}
+    FieldLabel("기상 음악 (Spotify)", optional = true)
+    Field(st.spotifyUri.orEmpty(), { st = st.copy(spotifyUri = it.trim().ifEmpty { null }) }, placeholder = "재생목록·곡 링크 붙여넣기")
+    Text("알람은 위 소리로 확실하게 울리고, 끄면 Spotify에서 이 재생목록을 열어요. Spotify 앱에서 공유 → 링크 복사로 넣어요.", style = body(11.5.sp, color = C.faint), modifier = Modifier.padding(top = 4.dp))
 
     FieldLabel("음량", trailing = "${st.volume}%")
     Slider(
@@ -964,6 +988,77 @@ private fun ColumnScope.ReportSheet(ui: UiState, s: AppState, ws: Long) {
         else -> "목표를 조금 줄여 보는 건 어때요? 자주 놓친 퀘스트부터 요일을 줄여 보세요"
     }
     Preview { Text(tip, style = body(13.5.sp, color = C.soft)) }
+    Tips(s.difficultyTips())
+}
+
+@Composable
+private fun ColumnScope.Tips(tips: List<String>) {
+    if (tips.isEmpty()) return
+    Text("난이도 제안", style = body(13.sp, FontWeight.Bold, C.soft), modifier = Modifier.padding(top = 16.dp, bottom = 6.dp))
+    for (t in tips) Text("· $t", style = body(13.5.sp, color = C.ink), modifier = Modifier.padding(vertical = 3.dp))
+}
+
+@Composable
+private fun ColumnScope.MonthReportSheet(ui: UiState, s: AppState, ms: Long) {
+    val r = s.monthReport(ms)
+    val d = LocalDate.ofEpochDay(r.start)
+    Title("월간 리포트", "${d.year}년 ${d.monthValue}월")
+    Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        ReportTile("완료율", "${(r.rate * 100).roundToInt()}%", C.amb, Modifier.weight(1f))
+        ReportTile("모은 돈", won(r.earned), C.gold, Modifier.weight(1f))
+        ReportTile("다 깬 날", "${r.perfectDays}일", C.cy, Modifier.weight(1f))
+    }
+    Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        ReportTile("쓴 돈", won(r.spent), C.ink, Modifier.weight(1f))
+        ReportTile("깬 퀘스트", "${r.done}/${r.scheduled}", C.aq, Modifier.weight(1f))
+    }
+    Text("분류별 완료율", style = body(13.sp, FontWeight.Bold, C.soft), modifier = Modifier.padding(top = 18.dp, bottom = 8.dp))
+    for (c in Cat.entries) {
+        val (a, b) = r.catRate[c] ?: continue
+        if (b == 0) continue
+        Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(c.abbr, style = hud(13.sp, FontWeight.Bold, c.col), modifier = Modifier.width(44.dp))
+            Box(Modifier.weight(1f)) { HudBar(a.toFloat() / b, c.col, height = 8.dp, sweep = false) }
+            Text("${(a * 100 / b)}%", style = hud(13.sp, FontWeight.SemiBold, C.ink), modifier = Modifier.padding(start = 10.dp).width(44.dp))
+        }
+    }
+    Text("가장 자주 놓친 퀘스트", style = body(13.sp, FontWeight.Bold, C.soft), modifier = Modifier.padding(top = 18.dp, bottom = 6.dp))
+    if (r.missed.isEmpty()) Text("놓친 퀘스트가 없어요", style = body(13.5.sp, color = C.ink))
+    for ((q, n) in r.missed) {
+        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+            Text(q.title, style = body(14.sp, color = C.ink), modifier = Modifier.weight(1f))
+            Text("${n}번", style = hud(13.sp, FontWeight.SemiBold, C.red))
+        }
+    }
+    Tips(r.tips)
+    Spacer(Modifier.height(12.dp))
+    ListRow("이 달 소비 분석 보기") {
+        val a = LocalDate.ofEpochDay(s.today).withDayOfMonth(1)
+        ui.open(Sheet.Spend(true, (d.year - a.year) * 12 + (d.monthValue - a.monthValue)))
+    }
+}
+
+@Composable
+private fun ColumnScope.SettleSheet(ui: UiState, s: AppState) {
+    val p = LocalPlatform.current
+    var day by remember { mutableIntStateOf(s.settleDay) }
+    Title("저금통 정산", "앱 속 저금통 금액을 실제 계좌로 옮기는 날")
+    Text(won(s.toSettle()), style = hud(28.sp, FontWeight.Bold, C.gold))
+    Text("아직 옮기지 않은 금액 · 지금까지 ${won(s.goal?.moved ?: 0)} 옮김", style = body(13.sp, color = C.soft))
+    FieldLabel("매달 정산일")
+    ChipRow { for (k in listOf(1, 5, 10, 15, 20, 25, 28)) Chip("${k}일", day == k) { day = k } }
+    Text("정산일 저녁 8시에 알림을 보내요", style = body(12.sp, color = C.faint), modifier = Modifier.padding(top = 4.dp))
+    Spacer(Modifier.height(16.dp))
+    PressButton("옮겼어요", Modifier.fillMaxWidth(), big = true, enabled = s.toSettle() > 0, color = C.gold, shadow = C.goldD) {
+        ui.store.update { it.settle().copy(settleDay = day) }
+        p.rescheduleAlarms(); p.haptic(Haptic.SUCCESS)
+        ui.close(); ui.toast("정산했어요")
+    }
+    Spacer(Modifier.height(8.dp))
+    GhostButton("정산일만 저장", Modifier.fillMaxWidth()) {
+        ui.store.update { it.copy(settleDay = day) }
+        p.rescheduleAlarms(); ui.close(); ui.toast("매달 ${day}일로 정했어요")
+    }
 }
 
 @Composable

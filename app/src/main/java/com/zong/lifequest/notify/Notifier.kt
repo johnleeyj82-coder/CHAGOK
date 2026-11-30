@@ -137,6 +137,17 @@ object Notifier {
         ctx.getSystemService(NotificationManager::class.java).notify(7000 + q.id, n)
     }
 
+    fun settle(ctx: Context, amount: Long) {
+        val n = Notification.Builder(ctx, CH_QUEST)
+            .setSmallIcon(R.drawable.ic_stat_quest)
+            .setContentTitle("오늘은 저금통 정산일")
+            .setContentText("${won(amount)}을 실제 계좌로 옮기고 '옮겼어요'를 눌러 주세요")
+            .setContentIntent(openApp(ctx, 7998) { it.putExtra(MainActivity.EXTRA_TAB, "settle") })
+            .setAutoCancel(true)
+            .build()
+        ctx.getSystemService(NotificationManager::class.java).notify(7998, n)
+    }
+
     fun missedAlarm(ctx: Context, a: Alarm) {
         val n = Notification.Builder(ctx, CH_QUEST)
             .setSmallIcon(R.drawable.ic_stat_quest)

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 구글 드라이브 자동 백업(안드로이드 기본 기능)에 차곡 데이터 파일을 넣는다 -->
+<full-backup-content>
+    <include domain="file" path="state.json" />
+    <include domain="file" path="state.json.bak" />
+</full-backup-content>

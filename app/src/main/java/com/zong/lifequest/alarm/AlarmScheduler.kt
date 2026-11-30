@@ -81,6 +81,22 @@ object AlarmScheduler {
         }
         prefs.edit().putStringSet("ids", scheduled).apply()
         scheduleReminder(ctx)
+        scheduleSettle(ctx)
+    }
+
+    /** 매달 정산일 저녁 8시 알림 하나를 예약한다 (울리면 다음 달 것을 다시 예약) */
+    fun scheduleSettle(ctx: Context) {
+        val s = LifeQuestApp.store(ctx).value
+        val am = ctx.getSystemService(AlarmManager::class.java)
+        val pi = PendingIntent.getBroadcast(
+            ctx, REMINDER_RC + 1, Intent(ctx, ReminderReceiver::class.java).setAction(ReminderReceiver.ACTION_SETTLE),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        am.cancel(pi)
+        val now = LocalDateTime.now()
+        var at = now.toLocalDate().withDayOfMonth(s.settleDay.coerceIn(1, 28)).atTime(20, 0)
+        if (!at.isAfter(now)) at = at.plusMonths(1)
+        am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, millis(at), pi)
     }
 
     fun snooze(ctx: Context, id: Int, minutes: Int, snoozes: Int) {

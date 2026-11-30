@@ -146,6 +146,7 @@ class MainActivity : ComponentActivity() {
             "home" -> ui.tab = Tab.HOME
             "alarm" -> ui.tab = Tab.ALARM
             "book" -> ui.tab = Tab.BOOK
+            "settle" -> { ui.tab = Tab.HOME; ui.sheet = Sheet.Settle }
         }
         val from = i.getBooleanExtra(EXTRA_FROM_NOTICE, false)
         val pay = i.getLongExtra(EXTRA_PAY, -1)

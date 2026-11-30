@@ -146,7 +146,8 @@ fun AppState.rollover(t: Long): AppState {
     }
 
     // 6) 오늘 기록 비우기, 오래된 기록 정리
-    val keepFrom = t - 14
+    // 월간 리포트를 위해 두 달 치 남긴다
+    val keepFrom = t - 62
     s = s.copy(
         today = t,
         doneToday = emptyMap(),
@@ -154,6 +155,8 @@ fun AppState.rollover(t: Long): AppState {
         streakBonusToday = 0,
         quickDay = t, quickN = 0, quickOk = 0,
         doneLog = s.doneLog.filterKeys { it >= keepFrom },
+        skipped = s.skipped.filterKeys { it >= keepFrom },
+        moved = s.moved.filterKeys { it >= keepFrom },
         dayEarn = s.dayEarn.filterKeys { it >= t - 70 },
         weeklyPaid = s.weeklyPaid.filterKeys { it >= weekStart(t) - 7 },
         pays = s.pays.sortedByDescending { it.timeMillis }.take(600),
@@ -296,6 +299,39 @@ fun AppState.upsertQuest(q: Quest): AppState {
     } else {
         copy(quests = list + q.copy(id = nextId), nextId = nextId + 1)
     }
+}
+
+/** 오늘 퀘스트를 미룰 수 있는지: 아직 안 깼고, 이미 한 번 미룬 게 아니고, 하루 2개까지 */
+fun AppState.canPostpone(id: Int): Boolean =
+    !isDone(id) && questsOn(today).any { it.id == id } && id !in moved[today].orEmpty() && skipped[today].orEmpty().size < 2
+
+/**
+ * 놓친(못 할 것 같은) 퀘스트를 내일로 미룬다. 오늘 일정에서 빠지니 연속 달성도 지킬 수 있다.
+ * 내일 원래 있는 퀘스트면 내일 것과 합쳐진다(한 번만 하면 됨).
+ */
+fun AppState.postpone(id: Int): AppState {
+    if (!canPostpone(id)) return this
+    val tm = today + 1
+    val s = copy(skipped = skipped + (today to skipped[today].orEmpty() + id))
+    val already = s.questsOn(tm).any { it.id == id }
+    var r = if (already) s else s.copy(moved = s.moved + (tm to s.moved[tm].orEmpty() + id))
+    // 남은 오늘 퀘스트를 이미 다 깼으면 연속 달성
+    val sched = r.questsOn(today)
+    if (sched.isNotEmpty() && sched.all { r.doneToday.containsKey(it.id) } && r.streakDay != today) {
+        val n = r.streak + 1
+        val bonus = r.streakBonus(n)
+        r = r.copy(streak = n, prevStreakDay = r.streakDay, streakDay = today, streakBonusToday = bonus).addSaved(bonus)
+    }
+    return r
+}
+
+/** 아직 실제 계좌로 옮기지 않은 저금통 금액 */
+fun AppState.toSettle(): Long = goal?.let { (it.saved - it.moved).coerceAtLeast(0) } ?: 0
+
+/** 저금통 정산: 지금까지 모은 돈을 실제 계좌로 옮겼다고 기록 */
+fun AppState.settle(): AppState {
+    val g = goal ?: return this
+    return copy(goal = g.copy(moved = g.saved))
 }
 
 fun AppState.deleteQuest(id: Int): AppState = copy(quests = quests.filterNot { it.id == id })

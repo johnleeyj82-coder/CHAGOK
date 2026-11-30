@@ -66,6 +66,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zong.lifequest.domain.AppState
+import com.zong.lifequest.domain.toSettle
 import com.zong.lifequest.domain.Quest
 import com.zong.lifequest.domain.SideAuto
 import com.zong.lifequest.domain.Weather
@@ -162,6 +163,17 @@ fun HomeScreen(ui: UiState, s: AppState) {
                 Text(if (dow == 1) "지난주 리포트가 준비됐어요" else "이번 주 리포트", style = body(14.sp, FontWeight.Bold, C.ink), modifier = Modifier.weight(1f))
                 Text("보기 ›", style = body(13.sp, color = C.soft))
             }
+        }
+
+        // 매달 1~3일에는 지난달 리포트, 정산일에는 정산 카드
+        val dom = java.time.LocalDate.ofEpochDay(s.today).dayOfMonth
+        if (dom <= 3) {
+            Spacer(Modifier.height(12.dp))
+            HomeCard("MONTH", "지난달 리포트가 준비됐어요") { ui.open(Sheet.MonthReport(java.time.LocalDate.ofEpochDay(s.today).withDayOfMonth(1).minusMonths(1).toEpochDay())) }
+        }
+        if (dom == s.settleDay && s.toSettle() > 0) {
+            Spacer(Modifier.height(12.dp))
+            HomeCard("SETTLE", "오늘은 정산일 · ${won(s.toSettle())} 옮기기") { ui.open(Sheet.Settle) }
         }
 
         SecHeader("목표", if (s.goal == null) "정하기" else "변경") { ui.open(Sheet.Goal) }
@@ -637,3 +649,20 @@ fun WeatherIcon(w: Weather?, modifier: Modifier = Modifier) {
     }
 }
 
+@Composable
+private fun HomeCard(tag: String, text: String, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(C.pn)
+            .press(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(tag, style = hud(11.sp, FontWeight.SemiBold, C.gold, 0.12.sp))
+        Spacer(Modifier.width(10.dp))
+        Text(text, style = body(14.sp, FontWeight.Bold, C.ink), modifier = Modifier.weight(1f))
+        Text("보기 ›", style = body(13.sp, color = C.soft))
+    }
+}

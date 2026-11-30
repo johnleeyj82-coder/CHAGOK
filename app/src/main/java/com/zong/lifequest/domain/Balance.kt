@@ -130,7 +130,10 @@ fun AppState.sideWon(x: SideQuest): Long {
 /** 오늘 해야 하는 퀘스트 (시간 순, 시간 없는 건 맨 아래) */
 fun AppState.questsOn(epochDay: Long): List<Quest> {
     val dow = dayOf(epochDay)
-    return quests.filter { it.active && dow in it.days }.sortedWith(compareBy({ it.startMin ?: Int.MAX_VALUE }, { it.id }))
+    val skip = skipped[epochDay].orEmpty()
+    val add = moved[epochDay].orEmpty()
+    return quests.filter { it.active && ((dow in it.days && it.id !in skip) || it.id in add) }
+        .sortedWith(compareBy({ it.startMin ?: Int.MAX_VALUE }, { it.id }))
 }
 
 fun AppState.isDone(id: Int): Boolean = doneToday.containsKey(id)

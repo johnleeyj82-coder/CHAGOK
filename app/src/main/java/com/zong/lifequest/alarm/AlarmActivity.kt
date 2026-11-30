@@ -47,6 +47,8 @@ class AlarmActivity : ComponentActivity() {
                             AlarmService.send(this, AlarmService.ACTION_DISMISS)
                             // 알람을 끄면 바로 오늘의 퀘스트로
                             startActivity(Intent(this, MainActivity::class.java).putExtra(MainActivity.EXTRA_TAB, "home").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
+                            // 기상 음악: Spotify 링크가 있으면 끄자마자 Spotify 로 연다
+                            alarm.spotifyUri?.takeIf { it.isNotBlank() }?.let { openSpotify(it) }
                         }
                         finish()
                     },
@@ -73,5 +75,14 @@ class AlarmActivity : ComponentActivity() {
     companion object {
         const val EXTRA_PREVIEW = "preview"
         @Volatile var previewAlarm: Alarm? = null
+    }
+
+    /** open.spotify.com 링크나 spotify: 주소를 Spotify 앱으로 연다. 앱이 없으면 웹으로 */
+    private fun openSpotify(link: String) {
+        val uri = android.net.Uri.parse(link.trim())
+        val app = Intent(Intent.ACTION_VIEW, uri).setPackage("com.spotify.music").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { startActivity(app) }.onFailure {
+            runCatching { startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        }
     }
 }

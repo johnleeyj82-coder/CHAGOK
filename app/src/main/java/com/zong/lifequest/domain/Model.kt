@@ -46,6 +46,8 @@ data class Goal(
     val saved: Long,
     val startDay: Long,
     val untilDay: Long,
+    /** 실제 계좌로 옮긴(정산한) 금액 */
+    val moved: Long = 0,
 )
 
 @Serializable
@@ -153,6 +155,8 @@ data class Alarm(
     val snoozeMin: Int = 5,
     val wakeQuest: Boolean = false,
     val enabled: Boolean = true,
+    /** 알람을 끄면 열 Spotify 재생목록·앨범·곡 링크 (선택) */
+    val spotifyUri: String? = null,
 )
 
 /** 오늘 완료한 퀘스트 하나의 기록 (되돌리기용으로 받은 보상을 같이 남긴다) */
@@ -193,6 +197,12 @@ data class AppState(
     val weekly: Map<Cat, WeeklyQuest> = defaultWeekly(),
     /** 날짜(epochDay) → 그날 완료한 퀘스트 id */
     val doneLog: Map<Long, List<Int>> = emptyMap(),
+    /** 미룬 퀘스트: 그날 일정에서 빠진 것 */
+    val skipped: Map<Long, List<Int>> = emptyMap(),
+    /** 미룬 퀘스트: 그날 일정에 더해진 것 */
+    val moved: Map<Long, List<Int>> = emptyMap(),
+    /** 저금통 정산일 (매달 며칠, 1~28) */
+    val settleDay: Int = 25,
     /** 오늘(today) 완료 기록 */
     val today: Long = 0,
     val doneToday: Map<Int, Completion> = emptyMap(),

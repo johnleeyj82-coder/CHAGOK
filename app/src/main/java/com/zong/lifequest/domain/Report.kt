@@ -44,3 +44,74 @@ fun AppState.weekReport(weekStartDay: Long): WeekReport {
     val missed = miss.entries.sortedByDescending { it.value }.mapNotNull { (id, n) -> quests.firstOrNull { it.id == id }?.let { it to n } }.take(3)
     return WeekReport(weekStartDay, end, sched, done, earned, byCat, missed, weeklyPaid[weekStartDay]?.keys ?: emptySet(), perfect)
 }
+
+/** 월간 리포트: 퀘스트 완료율, 모은 돈, 분류별 완료율, 놓친 퀘스트, 쓴 돈, 난이도 제안 */
+data class MonthReport(
+    val start: Long,
+    val end: Long,
+    val scheduled: Int,
+    val done: Int,
+    val earned: Long,
+    val perfectDays: Int,
+    val catRate: Map<Cat, Pair<Int, Int>>,
+    val missed: List<Pair<Quest, Int>>,
+    val spent: Long,
+    val tips: List<String>,
+) {
+    val rate: Double get() = if (scheduled == 0) 0.0 else done.toDouble() / scheduled
+}
+
+fun AppState.monthReport(monthStartDay: Long): MonthReport {
+    val ms = java.time.LocalDate.ofEpochDay(monthStartDay).withDayOfMonth(1)
+    val start = ms.toEpochDay()
+    val end = minOf(ms.plusMonths(1).minusDays(1).toEpochDay(), today)
+    var sched = 0; var done = 0; var perfect = 0
+    val cat = HashMap<Cat, Pair<Int, Int>>()
+    val miss = HashMap<Int, Int>()
+    var d = start
+    while (d <= end) {
+        val qs = questsOn(d)
+        val ids = (doneLog[d] ?: emptyList()).toSet()
+        val dn = qs.count { it.id in ids }
+        // 오늘은 아직 끝나지 않았으니 깬 것만 센다
+        sched += if (d == today) dn else qs.size
+        done += dn
+        if (qs.isNotEmpty() && dn == qs.size) perfect++
+        for (q in qs) {
+            val (a, b) = cat[q.cat] ?: (0 to 0)
+            if (q.id in ids) cat[q.cat] = (a + 1) to (b + 1)
+            else if (d < today) { cat[q.cat] = a to (b + 1); miss[q.id] = (miss[q.id] ?: 0) + 1 }
+        }
+        d++
+    }
+    val earned = (start..end).sumOf { dayEarn[it] ?: 0L }
+    val missed = miss.entries.sortedByDescending { it.value }.mapNotNull { (id, n) -> quests.firstOrNull { it.id == id }?.let { it to n } }.take(3)
+    val spent = spendReport(true, monthOffset(start)).total
+    return MonthReport(start, end, sched, done, earned, perfect, cat, missed, spent, difficultyTips())
+}
+
+/** 이번 달 기준으로 몇 달 전인지 (spendReport 용) */
+private fun AppState.monthOffset(day: Long): Int {
+    val a = java.time.LocalDate.ofEpochDay(today).withDayOfMonth(1)
+    val b = java.time.LocalDate.ofEpochDay(day).withDayOfMonth(1)
+    return ((b.year - a.year) * 12 + (b.monthValue - a.monthValue))
+}
+
+/**
+ * 자동 난이도 제안 (기획서 4장): 최근 2주 동안 90% 이상 깬 퀘스트는 "한 단계 올려볼까요?",
+ * 50% 밑이면 "줄여볼까요?". 벌금 대신 난이도로 맞춘다.
+ */
+fun AppState.difficultyTips(): List<String> {
+    val tips = ArrayList<Pair<Double, String>>()
+    for (q in quests.filter { it.active && !it.wake }) {
+        var n = 0; var k = 0
+        for (d in (today - 14) until today) {
+            if (questsOn(d).any { it.id == q.id }) { n++; if (doneLog[d].orEmpty().contains(q.id)) k++ }
+        }
+        if (n < 4) continue
+        val r = k.toDouble() / n
+        if (r >= 0.9) tips += r to "'${q.title}' 2주 동안 ${(r * 100).toInt()}% 깼어요. 시간을 늘리거나 요일을 더해 볼까요?"
+        else if (r < 0.5) tips += (1 - r) to "'${q.title}'은(는) 2주 동안 ${(r * 100).toInt()}%였어요. 시간을 줄이거나 요일을 줄여 볼까요?"
+    }
+    return tips.sortedByDescending { it.first }.map { it.second }.take(3)
+}
