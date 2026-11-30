@@ -27,7 +27,8 @@ fun UiState.clearQuest(id: Int, p: Platform, anchorKey: String = "q$id") {
         toast("완료를 취소했어요")
         return
     }
-    val g = store.updateWith { it.complete(id) }
+    val now = java.time.LocalTime.now().let { it.hour * 60 + it.minute }
+    val g = store.updateWith { it.complete(id, nowMin = now) }
     if (g.xp == 0) return
     playGain(g, q.cat, anchorKey, p)
 }
@@ -39,6 +40,8 @@ fun UiState.playGain(g: Gain, cat: Cat?, anchorKey: String, p: Platform) {
     val from = fx.anchor(anchorKey) ?: view?.center ?: Offset(500f, 900f)
     fx.sparks(from, listOf(cat?.col ?: C.amb, C.gold))
     fx.pop(from + Offset(0f, -40f), "+${g.xp} EXP", C.cy)
+    if (g.crit) { fx.pop(from + Offset(0f, -90f), "CRITICAL ×2", C.red); fx.sparks(from, listOf(C.red, C.gold), 16, 70f) }
+    if (g.onTime) fx.pop(from + Offset(0f, if (g.crit) -140f else -90f), "제시간 보너스", C.gold)
 
     // 저금통 카드가 화면에 보이면 거기로, 아니면 화면 위쪽으로 (억지로 스크롤하지 않는다)
     val pig = fx.anchors["pig"]
@@ -85,6 +88,6 @@ fun UiState.addStatPoint(c: Cat, p: Platform, anchor: Offset?) {
     anchor?.let { fx.pop(it + Offset(0f, -50f), "+1", c.col); fx.sparks(it, listOf(c.col), 8, 30f) }
     if (after / 5 > before / 5) {
         p.haptic(Haptic.SUCCESS); p.sfx(Sfx.TREE)
-        toast("${c.abbr} $after 보너스가 열렸어요")
+        toast("${c.abbr} $after · 스킬을 하나 고를 수 있어요")
     }
 }

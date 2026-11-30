@@ -154,7 +154,7 @@ class AlarmService : Service() {
             AlarmScheduler.cancelSnooze(this, r.alarm.id)
             if (r.alarm.wakeQuest) {
                 val store = LifeQuestApp.store(this)
-                val g = store.updateWith { it.completeWake(r.snoozes) }
+                val g = store.updateWith { it.completeWake(r.snoozes, java.time.LocalTime.now().let { t -> t.hour * 60 + t.minute }) }
                 if (g.xp > 0) {
                     store.update { it.copy(inbox = it.inbox + "기상 퀘스트 완료 · +${g.xp} EXP · +${won(g.won)}" + if (r.snoozes > 0) " (다시 울림 ${r.snoozes}번)" else "") }
                 }

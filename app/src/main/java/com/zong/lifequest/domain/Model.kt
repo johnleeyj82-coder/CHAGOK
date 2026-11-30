@@ -181,7 +181,12 @@ data class AppState(
     val xp: Int = 0,
     val pts: Int = 0,
     val stats: Map<Cat, Int> = Cat.entries.associateWith { 0 },
+    /** 예전 버전의 포커스 스탯. 지금은 쓰지 않고 스킬로 대신한다 (저장 파일 호환용) */
     val focus: Cat = Cat.INT,
+    /** 고른 스킬: 칸("INT_2") → 스킬 id("INT_2b") */
+    val perks: Map<String, String> = emptyMap(),
+    /** 연속 보호막을 쓴 주(월요일) */
+    val shieldWeek: Long? = null,
     val streak: Int = 0,
     /** 마지막으로 '다 깬 날' */
     val streakDay: Long? = null,
@@ -203,6 +208,8 @@ data class AppState(
     val split: List<SplitRule> = defaultSplit(),
     val splitRun: SplitRun? = null,
     val budget: Long = 600_000,
+    /** 한 달에 생활비에서 남기고 싶은 금액 (절약 목표) */
+    val saveGoal: Long = 100_000,
     val budgetPaidMonths: Set<String> = emptySet(),
     val accounts: List<Account> = defaultAccounts(),
     /** 결제 알림 바로 분류하기: 오늘 들어온 알림 수 / 처리한 수 */

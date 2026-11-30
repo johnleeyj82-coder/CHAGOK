@@ -1,5 +1,9 @@
 package com.zong.lifequest.ui
 
+import androidx.compose.foundation.border
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -50,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zong.lifequest.data.Store
 import com.zong.lifequest.domain.AppState
+import com.zong.lifequest.domain.openSlots
 import com.zong.lifequest.domain.Cat
 import com.zong.lifequest.domain.dayName
 import com.zong.lifequest.domain.dayOf
@@ -86,6 +91,7 @@ sealed interface Sheet {
     data object Accounts : Sheet
     data object Credits : Sheet
     data class Report(val weekStart: Long) : Sheet
+    data object SaveGoal : Sheet
 }
 
 class UiState(val store: Store) {
@@ -245,16 +251,35 @@ private fun TabBar(ui: UiState, s: AppState) {
                 if (t == Tab.HOME) {
                     Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                         val glow by animateFloatAsState(if (on) 1f else 0f, tween(200), label = "home")
+                        // 그림자(shadow)는 기종마다 아래로 번져 보여서, 고르게 퍼지는 빛을 직접 그린다
                         Box(
                             Modifier
                                 .offset(y = (-14).dp)
                                 .size(60.dp)
-                                .shadow((10 * glow).dp, CircleShape, ambientColor = C.amb, spotColor = C.amb)
-                                .clip(CircleShape)
-                                .background(if (on) C.amb else C.pn2)
-                                .press(onClick = go),
+                                .drawBehind {
+                                    if (glow > 0f) drawCircle(
+                                        Brush.radialGradient(
+                                            listOf(C.amb.copy(alpha = 0.45f * glow), Color.Transparent),
+                                            center = center, radius = size.minDimension * 0.62f,
+                                        ),
+                                        radius = size.minDimension * 0.62f,
+                                    )
+                                },
                             contentAlignment = Alignment.Center,
-                        ) { Icon(Ic.home, "홈", tint = if (on) C.onAmb else C.soft, modifier = Modifier.size(28.dp)) }
+                        ) {
+                            Box(
+                                Modifier
+                                    .fillMaxSize()
+                                    .clip(CircleShape)
+                                    .background(C.pn)
+                                    .padding(4.dp)
+                                    .clip(CircleShape)
+                                    .background(lerp(C.pn2, C.amb, glow))
+                                    .border(1.5.dp, if (on) Color.Transparent else C.ln, CircleShape)
+                                    .press(onClick = go),
+                                contentAlignment = Alignment.Center,
+                            ) { Icon(Ic.home, "홈", tint = lerp(C.soft, C.onAmb, glow), modifier = Modifier.size(26.dp)) }
+                        }
                     }
                 } else {
                     Box(Modifier.weight(1f).press(onClick = go), contentAlignment = Alignment.Center) {
@@ -267,7 +292,7 @@ private fun TabBar(ui: UiState, s: AppState) {
                             Text(t.label, style = body(11.sp, FontWeight.Bold, if (on) C.ink else C.faint))
                         }
                         when (t) {
-                            Tab.STAT -> Badge(s.pts)
+                            Tab.STAT -> Badge(s.pts + s.openSlots())
                             Tab.BOOK -> Badge(s.pending().size)
                             else -> {}
                         }

@@ -70,6 +70,8 @@ import com.zong.lifequest.domain.setGoal
 import com.zong.lifequest.domain.setWeekly
 import com.zong.lifequest.domain.splitMove
 import com.zong.lifequest.domain.startNewGoal
+import com.zong.lifequest.domain.weekTarget
+import com.zong.lifequest.domain.budgetBonus
 import com.zong.lifequest.domain.toggleQuestActive
 import com.zong.lifequest.domain.upsertAlarm
 import com.zong.lifequest.domain.upsertQuest
@@ -118,6 +120,7 @@ fun SheetContent(ui: UiState, s: AppState, sh: Sheet) {
             Sheet.Accounts -> AccountsSheet(ui, s)
             Sheet.Credits -> CreditsSheet()
             is Sheet.Report -> ReportSheet(ui, s, sh.weekStart)
+            Sheet.SaveGoal -> SaveGoalSheet(ui, s)
         }
     }
 }
@@ -188,7 +191,7 @@ private fun ColumnScope.QuestEditSheet(ui: UiState, s: AppState, id: Int) {
                 withStyle(SpanStyle(fontFamily = HudFamily, fontWeight = FontWeight.Bold, color = if (r.boost) st.cat.col else C.gold)) { append("+${won(r.won)}") }
                 append(" · ")
                 withStyle(SpanStyle(fontFamily = HudFamily, fontWeight = FontWeight.Bold, color = C.cy)) { append("+${r.xp} EXP") }
-                if (w != null) append(" · 주간 ${s.weekDone(st.cat)}/${w.target}")
+                if (w != null) append(" · 주간 ${s.weekDone(st.cat)}/${s.weekTarget(st.cat)}")
             },
             style = body(13.5.sp, color = C.soft),
         )
@@ -237,9 +240,9 @@ private fun ColumnScope.QuestDetailSheet(ui: UiState, s: AppState, id: Int) {
     if (w != null) {
         val wd = s.weekDone(q.cat)
         Preview {
-            Row { Text(w.title, style = body(13.sp, color = C.ink), modifier = Modifier.weight(1f)); Text("$wd/${w.target}", style = hud(13.sp, FontWeight.Bold, C.ink)) }
+            Row { Text(w.title, style = body(13.sp, color = C.ink), modifier = Modifier.weight(1f)); Text("$wd/${s.weekTarget(q.cat)}", style = hud(13.sp, FontWeight.Bold, C.ink)) }
             Spacer(Modifier.height(8.dp))
-            HudBar(wd.toFloat() / w.target, q.cat.col, height = 7.dp)
+            HudBar(wd.toFloat() / s.weekTarget(q.cat), q.cat.col, height = 7.dp)
         }
     }
     Spacer(Modifier.height(16.dp))
@@ -291,7 +294,6 @@ private fun ColumnScope.GoalSheet(ui: UiState, s: AppState) {
     var price by remember { mutableStateOf((g?.price ?: 100_000).toString()) }
     var start by remember { mutableStateOf(g?.startDay ?: s.today) }
     var until by remember { mutableStateOf(g?.untilDay ?: (s.today + 44)) }
-    var focus by remember { mutableStateOf(s.focus) }
     Title("목표")
     FieldLabel("갖고 싶은 것")
     Field(name, { name = it }, placeholder = "예: 무선 이어폰")
@@ -307,8 +309,6 @@ private fun ColumnScope.GoalSheet(ui: UiState, s: AppState) {
             PickerBox(ymd(until)) { p.pickDate(until) { until = maxOf(it, start + 6) } }
         }
     }
-    FieldLabel("포커스 스탯")
-    ChipRow { for (k in Cat.entries) Chip(k.abbr, focus == k, dot = k.col) { focus = k } }
 
     val pr = price.toLongOrNull() ?: 0
     val d = maxOf(7, (until - start + 1).toInt())
@@ -335,7 +335,7 @@ private fun ColumnScope.GoalSheet(ui: UiState, s: AppState) {
     }
     Spacer(Modifier.height(16.dp))
     PressButton("저장", Modifier.fillMaxWidth(), big = true) {
-        ui.store.update { it.setGoal(name.trim().ifEmpty { "새 목표" }, pr.coerceAtLeast(1000), start, until, focus) }
+        ui.store.update { it.setGoal(name.trim().ifEmpty { "새 목표" }, pr.coerceAtLeast(1000), start, until) }
         p.haptic(Haptic.SUCCESS)
         ui.close(); ui.toast("목표를 정했어요")
     }
@@ -350,15 +350,75 @@ private fun ColumnScope.NewGoalSheet(ui: UiState, s: AppState) {
     val p = LocalPlatform.current
     val g = s.goal
     val ok = g != null && g.saved >= g.price
+    // 두 번 확인: 1단계에서 퀘스트를 남길지 고르고, 2단계에서 한 번 더 확인
+    var step by remember { mutableIntStateOf(1) }
+    var resetQuests by remember { mutableStateOf(false) }
     Title(if (ok) "목표 달성!" else "새 목표 시작")
-    if (ok && g != null) Text("${g.name}을(를) 살 수 있어요. 산 다음 기록하면 트로피 선반에 올라가요.", style = body(14.sp, color = C.soft))
-    Preview { Text("레벨, 스탯, 연속 달성, 잔디가 처음으로 돌아가요. 모은 돈은 " + if (ok) "물건값을 뺀 나머지가 이어져요." else "그대로 이어져요.", style = body(13.5.sp, color = C.soft)) }
+    if (step == 1) {
+        if (ok && g != null) Text("${g.name}을(를) 살 수 있어요. 산 다음 기록하면 트로피 선반에 올라가요.", style = body(14.sp, color = C.soft))
+        Preview {
+            Text("처음으로 돌아가는 것: 레벨, 스탯, 스킬, 연속 달성, 잔디", style = body(13.5.sp, color = C.soft))
+            Spacer(Modifier.height(4.dp))
+            Text("그대로 가는 것: 가계부(결제, 분류, 계좌, 월급 나누기), 알람, 서브 퀘스트", style = body(13.5.sp, color = C.soft))
+            Spacer(Modifier.height(4.dp))
+            Text("모은 돈은 " + if (ok) "물건값을 뺀 나머지가 이어져요." else "그대로 이어져요.", style = body(13.5.sp, color = C.soft))
+        }
+        FieldLabel("퀘스트는 어떻게 할까요?")
+        ChipRow {
+            Chip("지금 퀘스트 그대로", !resetQuests) { resetQuests = false }
+            Chip("퀘스트도 비우기", resetQuests) { resetQuests = true }
+        }
+        Spacer(Modifier.height(16.dp))
+        PressButton("다음", Modifier.fillMaxWidth(), big = true) { step = 2; p.haptic(Haptic.TICK) }
+    } else {
+        Preview {
+            Text(
+                "정말 새로 시작할까요? 되돌릴 수 없어요.\n" +
+                    (if (resetQuests) "퀘스트 ${s.quests.size}개와 주간 퀘스트도 지워져요." else "퀘스트 ${s.quests.size}개는 그대로 남아요."),
+                style = body(14.sp, FontWeight.Bold, C.ink),
+            )
+        }
+        Spacer(Modifier.height(16.dp))
+        PressButton(if (ok) "구매 기록하고 새로 시작" else "새로 시작하기", Modifier.fillMaxWidth(), big = true, color = if (ok) C.gold else C.amb, shadow = if (ok) C.goldD else C.ambD) {
+            ui.store.update { it.startNewGoal(ok, it.today, resetQuests) }
+            p.haptic(Haptic.LEVEL); p.sfx(if (ok) Sfx.VICTORY else Sfx.TAP)
+            if (ok) ui.fx.banner = "TROPHY" to "${g?.name} 트로피를 얻었어요"
+            ui.open(Sheet.Goal)
+        }
+        Spacer(Modifier.height(8.dp))
+        GhostButton("돌아가기", Modifier.fillMaxWidth()) { step = 1 }
+    }
+}
+
+@Composable
+private fun ColumnScope.SaveGoalSheet(ui: UiState, s: AppState) {
+    val p = LocalPlatform.current
+    var budget by remember { mutableStateOf(s.budget.toString()) }
+    var tgt by remember { mutableStateOf(s.saveGoal.toString()) }
+    Title("생활비와 절약 목표")
+    FieldLabel("한 달 생활비(원)")
+    Field(budget, { budget = it }, number = true)
+    FieldLabel("한 달에 남기고 싶은 돈(원)")
+    Field(tgt, { tgt = it }, number = true)
+    val b = budget.toLongOrNull() ?: 0
+    val t = tgt.toLongOrNull()?.coerceAtLeast(1) ?: 1
+    val preview = s.copy(budget = b, saveGoal = t)
+    Preview {
+        Text("남긴 돈의 20%에서 시작해서 절약 목표에 가까울수록 50%까지, 목표를 넘긴 부분은 60%를 쳐줘요. 상한은 저금통 목표 금액의 20%예요.", style = body(13.sp, color = C.soft))
+        Spacer(Modifier.height(8.dp))
+        for (k in listOf(0.5, 1.0, 1.5)) {
+            val left = (t * k).toLong()
+            Row {
+                Text("${won(left)} 남기면 (${(k * 100).roundToInt()}%)", style = body(13.sp, color = C.soft), modifier = Modifier.weight(1f))
+                Text("+${won(preview.budgetBonus(left))}", style = hud(13.sp, FontWeight.Bold, C.gold))
+            }
+        }
+    }
     Spacer(Modifier.height(16.dp))
-    PressButton(if (ok) "구매 기록하고 새로 시작" else "그래도 새로 시작", Modifier.fillMaxWidth(), big = true, color = if (ok) C.gold else C.amb, shadow = if (ok) C.goldD else C.ambD) {
-        ui.store.update { it.startNewGoal(ok, it.today) }
-        p.haptic(Haptic.LEVEL); p.sfx(if (ok) Sfx.VICTORY else Sfx.TAP)
-        if (ok) ui.fx.banner = "TROPHY" to "${g?.name} 트로피를 얻었어요"
-        ui.open(Sheet.Goal)
+    PressButton("저장", Modifier.fillMaxWidth(), big = true) {
+        ui.store.update { it.copy(budget = b.coerceAtLeast(0), saveGoal = t) }
+        p.haptic(Haptic.SUCCESS)
+        ui.close(); ui.toast("저장했어요")
     }
 }
 
@@ -672,7 +732,7 @@ private fun ColumnScope.MeSheet(ui: UiState, s: AppState) {
     }
 
     Text("보상", style = body(13.sp, FontWeight.Bold, C.soft), modifier = Modifier.padding(top = 18.dp, bottom = 4.dp))
-    ListRow("포커스 스탯", s.focus.abbr) { ui.open(Sheet.Goal) }
+    ListRow("생활비 · 절약 목표", "${s.budget / 10_000}만 · ${s.saveGoal / 10_000}만") { ui.open(Sheet.SaveGoal) }
     ListRow("월급 나눠 담기 규칙", s.split.joinToString(" · ") { "${it.amount / 10_000}" }) { ui.open(Sheet.SplitRules) }
 
     Text("연결", style = body(13.sp, FontWeight.Bold, C.soft), modifier = Modifier.padding(top = 18.dp, bottom = 4.dp))

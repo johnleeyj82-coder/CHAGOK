@@ -181,8 +181,8 @@ class LogicTest {
         s = s.addManualPay("마트", 100_000, "장보기", java.time.LocalDate.of(2026, 12, 20).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli())
         val before = s.goal!!.saved
         s = s.rollover(LocalDate.of(2027, 1, 2).toEpochDay())
-        // 남은 50만원의 10% = 5만원이지만 목표 금액의 5%(5천원)로 막힌다
-        assertEquals(before + 5_000, s.goal!!.saved)
+        // 남은 50만원이면 보너스가 크지만 목표 금액(10만원)의 20%인 2만원으로 막힌다
+        assertEquals(before + 20_000, s.goal!!.saved)
     }
     @Test fun newGoalResets() {
         var s = st().gainXp(500).first.addSaved(120_000)

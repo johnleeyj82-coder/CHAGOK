@@ -29,7 +29,7 @@ class QuestWidget : AppWidgetProvider() {
             val id = intent.getIntExtra(EXTRA_QUEST, -1)
             val store = LifeQuestApp.store(ctx)
             if (id >= 0 && !store.value.isDone(id)) {
-                store.updateWith { it.complete(id) }
+                store.updateWith { it.complete(id, nowMin = LocalTime.now().let { t -> t.hour * 60 + t.minute }) }
                 store.flush()
             }
             refresh(ctx)

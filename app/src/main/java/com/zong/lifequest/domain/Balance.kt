@@ -15,18 +15,19 @@ import kotlin.math.roundToLong
 object Bal {
     const val K = 0.791
     const val PTS_MAX = 20
-    const val FOCUS_X = 1.5
-    const val TIER = 0.1
     const val FR_MAIN = 0.70
     const val FR_WEEK = 0.15
     const val FR_STREAK = 0.10
     const val FR_SIDE = 0.05
     const val XP_TARGET = 0.92
     const val XP_PER_LEVEL = 100
-    /** 생활비 절약 보너스 상한: 목표 금액의 5% */
-    const val BUDGET_CAP = 0.05
-
-    val TIER_TEXT = listOf("이 분류 보상 +10%", "주간 퀘스트 보상 +30%", "이 분류 보상 +20%", "이 분류 보상 +30%")
+    /** 생활비 절약 보너스: 남긴 돈의 20%에서 시작해 절약 목표를 채우면 50%까지 */
+    const val SAVE_BASE = 0.20
+    const val SAVE_FULL = 0.50
+    /** 절약 목표를 넘겨 남긴 돈은 60%까지 */
+    const val SAVE_OVER = 0.60
+    /** 절약 보너스 상한: 목표 금액의 20% */
+    const val BUDGET_CAP = 0.20
 }
 
 fun r10(x: Double): Long = (x / 10.0).roundToLong() * 10
@@ -57,8 +58,7 @@ fun AppState.statOf(c: Cat): Int = stats[c] ?: 0
 
 fun AppState.weightOf(c: Cat, st: Map<Cat, Int> = stats): Double {
     val s = st[c] ?: 0
-    val g = c.per * (if (focus == c) Bal.FOCUS_X else 1.0)
-    return c.base * (1 + g * s) * (1 + Bal.TIER * min(3, s / 5))
+    return c.base * (1 + c.per * s) * (1 + effSum(Eff.CAT_BOOST, c))
 }
 
 fun AppState.activeQuests(): List<Quest> = quests.filter { it.active }
@@ -95,26 +95,27 @@ fun AppState.reward(q: Quest): Reward {
     val load = s.catLoad(q.cat).takeIf { it > 0 } ?: (mins * max(1, q.days.size))
     val cnt = s.catCount(q.cat).takeIf { it > 0 } ?: max(1, q.days.size)
     val sh = s.shares()[q.cat] ?: 0.0
-    val won = r10(7 * s.pool() * Bal.FR_MAIN * sh * mins / load)
+    val all = 1 + effSum(Eff.ALL_BOOST)
+    val won = r10(7 * s.pool() * Bal.FR_MAIN * sh * mins / load * all)
     val zero = Cat.entries.associateWith { 0 }
     val sh0 = s.shares(zero)[q.cat] ?: 0.0
     val won0 = r10(7 * s.pool() * Bal.FR_MAIN * sh0 * mins / load)
     val bw = Cat.entries.sumOf { it.base }
-    val xp = max(3, (7 * s.xpPerDay() * (q.cat.base / bw) / cnt).roundToInt())
+    val xp = max(3, (7 * s.xpPerDay() * (q.cat.base / bw) / cnt * (1 + effSum(Eff.XP_BOOST))).roundToInt())
     return Reward(won, won0, xp, (stats[q.cat] ?: 0) > 0 && won > won0, sh)
 }
 
 fun AppState.weekReward(c: Cat): Long =
-    r10(7 * pool() * Bal.FR_WEEK * (shares()[c] ?: 0.0) * (if (statOf(c) >= 10) 1.3 else 1.0))
+    r10(7 * pool() * Bal.FR_WEEK * (shares()[c] ?: 0.0) * (1 + effSum(Eff.WEEK_BOOST, c)))
 
-fun streakTier(n: Int): Double = when {
-    n >= 14 -> 2.0
-    n >= 7 -> 1.5
+fun streakTier(n: Int, fast: Boolean = false): Double = when {
+    n >= (if (fast) 10 else 14) -> 2.0
+    n >= (if (fast) 5 else 7) -> 1.5
     else -> 1.0
 }
 
 /** 다 깬 날 받는 연속 달성 보너스. n 은 오늘을 포함한 연속 일수 */
-fun AppState.streakBonus(n: Int): Long = r10(pool() * Bal.FR_STREAK * streakTier(n))
+fun AppState.streakBonus(n: Int): Long = r10(pool() * Bal.FR_STREAK * streakTier(n, has(Eff.STREAK_FAST)))
 
 fun AppState.sideWon(x: SideQuest): Long {
     val n = max(1, side.count { it.active })

@@ -36,6 +36,7 @@ import com.zong.lifequest.domain.PayKind
 import com.zong.lifequest.domain.Payment
 import com.zong.lifequest.domain.SideAuto
 import com.zong.lifequest.domain.budgetBonus
+import com.zong.lifequest.domain.savePct
 import com.zong.lifequest.domain.millisToDay
 import com.zong.lifequest.domain.monthKey
 import com.zong.lifequest.domain.pending
@@ -98,9 +99,19 @@ fun BookScreen(ui: UiState, s: AppState) {
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
                             .background(C.gold.copy(alpha = 0.12f))
+                            .press(scaleTo = 0.99f) { ui.open(Sheet.SaveGoal) }
                             .padding(horizontal = 12.dp, vertical = 10.dp),
                     ) {
-                        Text("이대로 남기면 절약 보너스 +${won(s.budgetBonus(left, b))} (월말에 저금통으로)", style = body(13.sp, color = C.gold))
+                        Column {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("절약 목표 ${won(s.saveGoal)}", style = body(12.5.sp, color = C.soft), modifier = Modifier.weight(1f))
+                                Text("${s.savePct(left)}%", style = hud(13.sp, FontWeight.Bold, C.gold))
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            HudBar((s.savePct(left) / 100f).coerceIn(0f, 1f), C.gold, height = 6.dp)
+                            Spacer(Modifier.height(6.dp))
+                            Text("이대로 남기면 절약 보너스 +${won(s.budgetBonus(left, b))} (월말에 저금통으로)", style = body(13.sp, color = C.gold))
+                        }
                     }
                 }
             }

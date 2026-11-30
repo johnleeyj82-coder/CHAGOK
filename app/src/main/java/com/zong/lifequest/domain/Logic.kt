@@ -17,6 +17,10 @@ data class Gain(
     val streakBonus: Long = 0,
     val weeklyCat: Cat? = null,
     val weeklyWon: Long = 0,
+    /** 크리티컬(보상 2배) 터짐 */
+    val crit: Boolean = false,
+    /** 제시간 보너스 받음 */
+    val onTime: Boolean = false,
 )
 
 fun millisToDay(ms: Long, zone: ZoneId = ZoneId.systemDefault()): Long =
@@ -85,6 +89,20 @@ fun AppState.rollover(t: Long): AppState {
             if (s.questsOn(d).isNotEmpty()) { broken = true; break }
             d++; guard++
         }
+        // 연속 보호막: 주 1회, 놓친 하루를 덮는다 (그다음 날도 놓쳤으면 끊긴다)
+        if (broken && s.has(Eff.STREAK_SHIELD) && s.shieldWeek != weekStart(d)) {
+            var e = d + 1
+            var again = false
+            while (e < t && e - d < 400) {
+                if (s.questsOn(e).isNotEmpty()) { again = true; break }
+                e++
+            }
+            if (!again) {
+                s = s.copy(streakDay = d, shieldWeek = weekStart(d))
+                msgs += "연속 보호막이 ${s.streak}일 연속 달성을 지켰어요"
+                broken = false
+            }
+        }
         if (broken) {
             msgs += "연속 달성이 ${s.streak}일에서 끊겼어요. 오늘부터 다시 시작해요"
             s = s.copy(streak = 0, streakDay = null, prevStreakDay = null)
@@ -144,11 +162,24 @@ fun AppState.rollover(t: Long): AppState {
     return s
 }
 
-fun AppState.budgetBonus(left: Long, b: SideQuest): Long {
+/**
+ * 생활비 절약 보너스. 남긴 돈과 절약 목표를 함께 본다.
+ * 남긴 돈의 20%에서 시작해서, 절약 목표에 가까울수록 50%까지 올라간다.
+ * 목표를 넘겨 남긴 부분은 60%를 쳐준다. 상한은 목표 금액의 20%.
+ */
+fun AppState.budgetBonus(left: Long, b: SideQuest? = null): Long {
     val g = goal ?: return 0
-    val raw = left * b.value / 100.0
+    if (left <= 0) return 0
+    val tgt = saveGoal.coerceAtLeast(1)
+    val inGoal = min(left, tgt).toDouble()
+    val over = (left - tgt).coerceAtLeast(0).toDouble()
+    val rate = Bal.SAVE_BASE + (Bal.SAVE_FULL - Bal.SAVE_BASE) * (inGoal / tgt)
+    val raw = (inGoal * rate + over * Bal.SAVE_OVER) * (1 + effSum(Eff.SAVE_BOOST))
     return min(r10(raw), r10(g.price * Bal.BUDGET_CAP))
 }
+
+/** 절약 목표 달성률(%) */
+fun AppState.savePct(left: Long): Int = if (saveGoal <= 0) 0 else ((left.coerceAtLeast(0) * 100) / saveGoal).toInt()
 
 fun AppState.spentIn(month: String): Long =
     pays.filter { it.kind == PayKind.SPEND && !it.ignored && monthKey(millisToDay(it.timeMillis)) == month }.sumOf { it.amount }
@@ -160,20 +191,30 @@ fun AppState.sideRewardText(x: SideQuest): String = when (x.kind) {
 }
 
 /** 서브 퀘스트 보상 지급 (PCT 는 월말 판정에서 따로 처리) */
-fun AppState.payoutSide(x: SideQuest): AppState = when (x.kind) {
-    SideKind.XP -> gainXp(x.value).first
-    SideKind.WON -> addSaved(x.value.toLong())
-    SideKind.PCT -> this
+fun AppState.payoutSide(x: SideQuest): AppState {
+    val k = 1 + effSum(Eff.SIDE_BOOST)
+    return when (x.kind) {
+        SideKind.XP -> gainXp((x.value * k).roundToLong().toInt()).first
+        SideKind.WON -> addSaved(r10(x.value * k))
+        SideKind.PCT -> this
+    }
 }
 
 // ───────────────────────── 퀘스트 완료 ─────────────────────────
 
-/** factor: 기상 퀘스트에서 다시 울림을 누른 만큼 보상을 줄일 때 쓴다 */
-fun AppState.complete(id: Int, factor: Double = 1.0): Pair<AppState, Gain> {
+/**
+ * factor: 기상 퀘스트에서 다시 울림을 누른 만큼 보상을 줄일 때 쓴다
+ * nowMin: 지금 시각(분). 제시간 보너스 판정에 쓴다. 모르면 null
+ * roll: 0~1 난수. 크리티컬 판정에 쓴다 (테스트에서 고정할 수 있게)
+ */
+fun AppState.complete(id: Int, factor: Double = 1.0, nowMin: Int? = null, roll: Double = Math.random()): Pair<AppState, Gain> {
     val q = quests.firstOrNull { it.id == id } ?: return this to Gain()
     if (doneToday.containsKey(id)) return this to Gain()
     val r = reward(q)
-    val wonQ = r10(r.won * factor)
+    val crit = roll < effSum(Eff.CRIT, q.cat)
+    val onTime = q.startMin != null && nowMin != null && kotlin.math.abs(nowMin - q.startMin) <= 30 && effSum(Eff.ON_TIME, q.cat) > 0
+    val mult = factor * (if (crit) 2.0 else 1.0) * (if (onTime) 1 + effSum(Eff.ON_TIME, q.cat) else 1.0)
+    val wonQ = r10(r.won * mult)
     val xpQ = max(1, (r.xp * factor).roundToLong().toInt())
 
     var s = copy(
@@ -183,13 +224,13 @@ fun AppState.complete(id: Int, factor: Double = 1.0): Pair<AppState, Gain> {
     val (s2, ups) = s.gainXp(xpQ)
     s = s2
 
-    var gain = Gain(won = wonQ, xp = xpQ, levelUps = ups, newLevel = s.lv)
+    var gain = Gain(won = wonQ, xp = xpQ, levelUps = ups, newLevel = s.lv, crit = crit, onTime = onTime)
 
     // 주간 퀘스트: 목표 횟수를 채운 순간 그 분류 몫을 받는다
     val w = s.weekly[q.cat]
     val ws = weekStart(today)
     val paidThisWeek = s.weeklyPaid[ws] ?: emptyMap()
-    if (w != null && q.cat !in paidThisWeek && s.weekDone(q.cat) >= w.target) {
+    if (w != null && q.cat !in paidThisWeek && s.weekDone(q.cat) >= s.weekTarget(q.cat)) {
         val wr = s.weekReward(q.cat)
         s = s.addSaved(wr).copy(weeklyPaid = s.weeklyPaid + (ws to paidThisWeek + (q.cat to wr)))
         gain = gain.copy(weeklyCat = q.cat, weeklyWon = wr)
@@ -222,7 +263,7 @@ fun AppState.uncomplete(id: Int): AppState {
         val paid = s.weeklyPaid[ws] ?: emptyMap()
         val w = s.weekly[q.cat]
         val amt = paid[q.cat]
-        if (w != null && amt != null && s.weekDone(q.cat) < w.target) {
+        if (w != null && amt != null && s.weekDone(q.cat) < s.weekTarget(q.cat)) {
             s = s.addSaved(-amt).copy(weeklyPaid = s.weeklyPaid + (ws to paid - q.cat))
         }
     }
@@ -233,14 +274,15 @@ fun AppState.toggleMemo(id: Int): AppState =
     copy(memoToday = if (id in memoToday) memoToday - id else memoToday + id)
 
 /** 알람을 껐을 때 오늘의 기상 퀘스트를 완료한다. 다시 울림 1번마다 보상이 줄어든다 (500 → 300 → 100) */
-fun AppState.completeWake(snoozes: Int): Pair<AppState, Gain> {
+fun AppState.completeWake(snoozes: Int, nowMin: Int? = null): Pair<AppState, Gain> {
     val q = questsOn(today).firstOrNull { it.wake && !doneToday.containsKey(it.id) } ?: return this to Gain()
+    val soft = has(Eff.WAKE_SOFT)
     val f = when (snoozes) {
         0 -> 1.0
-        1 -> 0.6
-        else -> 0.2
+        1 -> if (soft) 0.85 else 0.6
+        else -> if (soft) 0.6 else 0.2
     }
-    return complete(q.id, f)
+    return complete(q.id, f, nowMin)
 }
 
 // ───────────────────────── 퀘스트 편집 ─────────────────────────
@@ -266,14 +308,17 @@ fun AppState.setWeekly(c: Cat, title: String, target: Int): AppState =
 
 // ───────────────────────── 목표 ─────────────────────────
 
-fun AppState.setGoal(name: String, price: Long, start: Long, until: Long, focus: Cat): AppState {
+fun AppState.setGoal(name: String, price: Long, start: Long, until: Long): AppState {
     val g = goal
     val ng = if (g == null) Goal(name, price, 0, start, until) else g.copy(name = name, price = price, startDay = start, untilDay = until)
-    return copy(goal = ng, focus = focus)
+    return copy(goal = ng)
 }
 
-/** 목표를 이뤘거나 새로 시작할 때: 레벨·스탯·연속 달성·잔디가 처음으로 돌아간다 */
-fun AppState.startNewGoal(bought: Boolean, t: Long): AppState {
+/**
+ * 목표를 이뤘거나 새로 시작할 때: 레벨·스탯·스킬·연속 달성·잔디가 처음으로 돌아간다.
+ * resetQuests 면 퀘스트·주간 퀘스트도 비운다. 가계부(결제, 계좌, 월급 나누기)는 그대로 둔다.
+ */
+fun AppState.startNewGoal(bought: Boolean, t: Long, resetQuests: Boolean = false): AppState {
     val g = goal
     var s = this
     var carry = g?.saved ?: 0
@@ -284,6 +329,12 @@ fun AppState.startNewGoal(bought: Boolean, t: Long): AppState {
     return s.copy(
         lv = 1, xp = 0, pts = 0,
         stats = Cat.entries.associateWith { 0 },
+        perks = emptyMap(), shieldWeek = null,
+        quests = if (resetQuests) emptyList() else s.quests,
+        weekly = if (resetQuests) defaultWeekly() else s.weekly,
+        doneToday = if (resetQuests) emptyMap() else s.doneToday,
+        doneLog = if (resetQuests) emptyMap() else s.doneLog,
+        weeklyPaid = if (resetQuests) emptyMap() else s.weeklyPaid,
         streak = 0, streakDay = null, prevStreakDay = null, streakBonusToday = 0,
         hist = emptyMap(),
         goal = Goal("새 목표", 100_000, carry, t, t + 44),

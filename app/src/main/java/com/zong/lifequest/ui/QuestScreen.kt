@@ -24,6 +24,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zong.lifequest.domain.AppState
+import com.zong.lifequest.domain.weekTarget
 import com.zong.lifequest.domain.Cat
 import com.zong.lifequest.domain.SideAuto
 import com.zong.lifequest.domain.SideKind
@@ -135,7 +136,7 @@ private fun MainQuests(ui: UiState, s: AppState) {
 private fun WeeklyRow(ui: UiState, s: AppState, k: Cat) {
     val w = s.weekly[k] ?: return
     val d = s.weekDone(k)
-    val p = (d.toFloat() / w.target).coerceIn(0f, 1f)
+    val p = (d.toFloat() / s.weekTarget(k)).coerceIn(0f, 1f)
     val paid = s.weeklyPaid[weekStart(s.today)]?.containsKey(k) == true
     Row(
         Modifier
@@ -149,7 +150,7 @@ private fun WeeklyRow(ui: UiState, s: AppState, k: Cat) {
             Row(verticalAlignment = Alignment.Bottom) {
                 Text(w.title, style = body(14.sp, FontWeight.Medium, C.ink))
                 Spacer(Modifier.width(6.dp))
-                Text("$d/${w.target}", style = hud(12.sp, FontWeight.SemiBold, C.soft))
+                Text("$d/${s.weekTarget(k)}", style = hud(12.sp, FontWeight.SemiBold, C.soft))
             }
             Spacer(Modifier.height(6.dp))
             HudBar(p, k.col, height = 7.dp)
