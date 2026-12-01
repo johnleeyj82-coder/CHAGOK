@@ -81,6 +81,8 @@ data class SideQuest(
     val auto: SideAuto? = null,
     /** 사용자가 직접 만든 서브 퀘스트의 마지막 완료 날짜(epochDay). */
     val lastDoneDay: Long? = null,
+    /** 이번 기간에 '실패'로 처리한 날짜. 벌점은 없고 기록만 남는다. */
+    val failDay: Long? = null,
 )
 
 @Serializable
@@ -220,6 +222,8 @@ data class AppState(
     val doneLog: Map<Long, List<Int>> = emptyMap(),
     /** 미룬 퀘스트: 그날 일정에서 빠진 것 */
     val skipped: Map<Long, List<Int>> = emptyMap(),
+    /** 날짜 → 그날 '실패'로 처리한 퀘스트. 보상·벌점 없이 기록만 (연속 달성은 그날 다 못 깬 것과 같다) */
+    val failed: Map<Long, List<Int>> = emptyMap(),
     /** 미룬 퀘스트: 그날 일정에 더해진 것 */
     val moved: Map<Long, List<Int>> = emptyMap(),
     /** 저금통 정산일 (매달 며칠, 1~28) */

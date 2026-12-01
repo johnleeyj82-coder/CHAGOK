@@ -25,6 +25,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zong.lifequest.domain.AppState
 import com.zong.lifequest.domain.uncheckSide
+import com.zong.lifequest.domain.failSide
+import com.zong.lifequest.domain.unfailSide
+import com.zong.lifequest.domain.sideFailedThisPeriod
 import com.zong.lifequest.domain.wgPaid
 import com.zong.lifequest.domain.wgReward
 import com.zong.lifequest.domain.wgDone
@@ -212,7 +215,23 @@ private fun SideQuests(ui: UiState, s: AppState) {
                         modifier = Modifier.padding(top = 2.dp),
                     )
                 }
-                if (x.auto == null && x.active) {
+                val failP = s.sideFailedThisPeriod(x)
+                if (x.auto == null && x.active && failP) {
+                    GhostButton("실패", color = C.pn2, textColor = C.red) {
+                        ui.store.update { it.unfailSide(x.id) }
+                        p.haptic(Haptic.TICK)
+                        ui.toast("실패 처리를 취소했어요")
+                    }
+                    Spacer(Modifier.width(10.dp))
+                } else if (x.auto == null && x.active) {
+                    if (!doneP) {
+                        GhostButton("실패", color = C.pn2, textColor = C.soft) {
+                            ui.store.update { it.failSide(x.id) }
+                            p.haptic(Haptic.TICK)
+                            ui.toast("이번엔 실패로 기록했어요. 벌점은 없어요")
+                        }
+                        Spacer(Modifier.width(6.dp))
+                    }
                     GhostButton(if (doneP) "완료 ✓" else "체크", color = if (doneP) C.pn2 else C.amb, textColor = if (doneP) C.aq else C.onAmb) {
                         if (doneP) {
                             ui.store.update { it.uncheckSide(x.id) }

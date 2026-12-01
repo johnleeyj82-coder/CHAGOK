@@ -9,6 +9,7 @@ import com.zong.lifequest.LifeQuestApp
 import com.zong.lifequest.MainActivity
 import com.zong.lifequest.domain.Alarm
 import com.zong.lifequest.domain.questsOn
+import com.zong.lifequest.domain.isFailed
 import com.zong.lifequest.notify.ReminderReceiver
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -123,7 +124,7 @@ object AlarmScheduler {
         for (k in 0..1) {
             val day = LocalDate.now().plusDays(k.toLong())
             val q = s.questsOn(day.toEpochDay())
-                .filter { it.startMin != null && !it.wake && (k > 0 || it.startMin - 10 > nowMin) && !(k == 0 && s.doneToday.containsKey(it.id)) }
+                .filter { it.startMin != null && !it.wake && (k > 0 || it.startMin - 10 > nowMin) && !(k == 0 && (s.doneToday.containsKey(it.id) || s.isFailed(it.id))) }
                 .minByOrNull { it.startMin!! } ?: continue
             val at = day.atStartOfDay().plusMinutes((q.startMin!! - 10).toLong().coerceAtLeast(0))
             am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, millis(at), pi)

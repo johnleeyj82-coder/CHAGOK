@@ -16,7 +16,7 @@ data class WidgetInfo(
 
 fun AppState.widgetInfo(nowMin: Int): WidgetInfo {
     val list = questsOn(today)
-    val q = list.firstOrNull { !isDone(it.id) }
+    val q = list.firstOrNull { !isDone(it.id) && !isFailed(it.id) }
     val done = list.count { isDone(it.id) }
     val g = goal
     val pct = if (g != null && g.price > 0) ((g.saved * 100) / g.price).toInt().coerceIn(0, 100) else 0

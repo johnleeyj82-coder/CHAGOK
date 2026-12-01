@@ -11,6 +11,8 @@ data class WeekReport(
     val missed: List<Pair<Quest, Int>>,
     val weeklyCleared: Set<Cat>,
     val perfectDays: Int,
+    /** 직접 '실패'로 처리한 횟수 */
+    val failed: Int = 0,
 ) {
     val rate: Double get() = if (scheduled == 0) 0.0 else done.toDouble() / scheduled
 }
@@ -36,7 +38,7 @@ fun AppState.weekReport(weekStartDay: Long): WeekReport {
         if (qs.isNotEmpty() && dn == qs.size) perfect++
         for (q in qs) {
             if (q.id in ids) byCat[q.cat] = (byCat[q.cat] ?: 0) + 1
-            else if (d < today) miss[q.id] = (miss[q.id] ?: 0) + 1
+            else if (d < today || isFailed(q.id, d)) miss[q.id] = (miss[q.id] ?: 0) + 1
         }
         d++
     }
@@ -44,8 +46,12 @@ fun AppState.weekReport(weekStartDay: Long): WeekReport {
     val missed = miss.entries.sortedByDescending { it.value }.mapNotNull { (id, n) -> quests.firstOrNull { it.id == id }?.let { it to n } }.take(3)
     return WeekReport(weekStartDay, end, sched, done, earned, byCat, missed, weeklyPaid[weekStartDay]?.keys.orEmpty().mapNotNull { k ->
         Cat.entries.firstOrNull { it.name == k } ?: k.removePrefix("q").toIntOrNull()?.let { id -> quests.firstOrNull { it.id == id }?.cat }
-    }.toSet(), perfect)
+    }.toSet(), perfect, failCount(weekStartDay, end))
 }
+
+/** 기간 안에 '실패'로 처리한 횟수 (그날 일정에 있던 것만) */
+fun AppState.failCount(from: Long, to: Long): Int =
+    failed.filterKeys { it in from..to }.entries.sumOf { (d, l) -> l.count { id -> questsOn(d).any { it.id == id } } }
 
 /** 월간 리포트: 퀘스트 완료율, 모은 돈, 분류별 완료율, 놓친 퀘스트, 쓴 돈, 난이도 제안 */
 data class MonthReport(
@@ -59,6 +65,8 @@ data class MonthReport(
     val missed: List<Pair<Quest, Int>>,
     val spent: Long,
     val tips: List<String>,
+    /** 직접 '실패'로 처리한 횟수 */
+    val failed: Int = 0,
 ) {
     val rate: Double get() = if (scheduled == 0) 0.0 else done.toDouble() / scheduled
 }
@@ -75,21 +83,21 @@ fun AppState.monthReport(monthStartDay: Long): MonthReport {
         val qs = questsOn(d)
         val ids = (doneLog[d] ?: emptyList()).toSet()
         val dn = qs.count { it.id in ids }
-        // 오늘은 아직 끝나지 않았으니 깬 것만 센다
-        sched += if (d == today) dn else qs.size
+        // 오늘은 아직 끝나지 않았으니 깬 것과 실패로 닫은 것만 센다
+        sched += if (d == today) dn + qs.count { !it.id.let(ids::contains) && isFailed(it.id, d) } else qs.size
         done += dn
         if (qs.isNotEmpty() && dn == qs.size) perfect++
         for (q in qs) {
             val (a, b) = cat[q.cat] ?: (0 to 0)
             if (q.id in ids) cat[q.cat] = (a + 1) to (b + 1)
-            else if (d < today) { cat[q.cat] = a to (b + 1); miss[q.id] = (miss[q.id] ?: 0) + 1 }
+            else if (d < today || isFailed(q.id, d)) { cat[q.cat] = a to (b + 1); miss[q.id] = (miss[q.id] ?: 0) + 1 }
         }
         d++
     }
     val earned = (start..end).sumOf { dayEarn[it] ?: 0L }
     val missed = miss.entries.sortedByDescending { it.value }.mapNotNull { (id, n) -> quests.firstOrNull { it.id == id }?.let { it to n } }.take(3)
     val spent = spendReport(true, monthOffset(start)).total
-    return MonthReport(start, end, sched, done, earned, perfect, cat, missed, spent, difficultyTips())
+    return MonthReport(start, end, sched, done, earned, perfect, cat, missed, spent, difficultyTips(), failCount(start, end))
 }
 
 /** 이번 달 기준으로 몇 달 전인지 (spendReport 용) */

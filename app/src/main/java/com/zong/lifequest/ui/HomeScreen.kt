@@ -75,6 +75,7 @@ import com.zong.lifequest.domain.flame
 import com.zong.lifequest.domain.fmtMin
 import com.zong.lifequest.domain.fmtTime
 import com.zong.lifequest.domain.isDone
+import com.zong.lifequest.domain.isFailed
 import com.zong.lifequest.domain.periodDays
 import com.zong.lifequest.domain.planSaved
 import com.zong.lifequest.domain.questsOn
@@ -332,7 +333,7 @@ private fun Color.compositeOver(bg: Color): Color {
 @Composable
 private fun NextQuest(ui: UiState, s: AppState, list: List<Quest>, now: Int) {
     val p = LocalPlatform.current
-    val q = list.firstOrNull { !s.isDone(it.id) }
+    val q = list.firstOrNull { !s.isDone(it.id) && !s.isFailed(it.id) }
     val bg = Brush.linearGradient(listOf(Color(0xFF2A1C0C), C.pn), start = Offset.Zero, end = Offset(900f, 900f))
     Column(
         Modifier
@@ -376,8 +377,9 @@ private fun NextQuest(ui: UiState, s: AppState, list: List<Quest>, now: Int) {
 private fun QuestRow(ui: UiState, s: AppState, q: Quest, now: Int) {
     val p = LocalPlatform.current
     val d = s.isDone(q.id)
+    val f = !d && s.isFailed(q.id)
     val r = s.reward(q)
-    val late = !d && q.startMin != null && q.startMin + (q.durationMin.takeIf { it > 0 } ?: 10) < now
+    val late = !d && !f && q.startMin != null && q.startMin + (q.durationMin.takeIf { it > 0 } ?: 10) < now
     val stamp by animateFloatAsState(if (d) 1f else 0f, spring(dampingRatio = 0.45f, stiffness = 500f), label = "stamp")
     Row(
         Modifier
@@ -397,9 +399,10 @@ private fun QuestRow(ui: UiState, s: AppState, q: Quest, now: Int) {
                     .size(28.dp)
                     .clip(CircleShape)
                     .background(C.amb.copy(alpha = stamp))
-                    .border(2.dp, if (d) C.amb else C.faint, CircleShape),
+                    .border(2.dp, if (d) C.amb else if (f) C.red else C.faint, CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
+                if (f) Text("✕", style = body(13.sp, FontWeight.Bold, C.red))
                 if (stamp > 0.01f) Icon(Ic.check, "완료", tint = C.onAmb, modifier = Modifier.size(15.dp).graphicsLayer { scaleX = stamp; scaleY = stamp })
             }
         }
@@ -407,7 +410,7 @@ private fun QuestRow(ui: UiState, s: AppState, q: Quest, now: Int) {
         Column(Modifier.weight(1f).press(scaleTo = 0.99f) { ui.open(Sheet.QuestDetail(q.id)) }) {
             Text(
                 q.title,
-                style = body(15.sp, FontWeight.Medium, if (d) C.faint else C.ink).copy(textDecoration = if (d) TextDecoration.LineThrough else null),
+                style = body(15.sp, FontWeight.Medium, if (d || f) C.faint else C.ink).copy(textDecoration = if (d || f) TextDecoration.LineThrough else null),
             )
             Text(
                 buildAnnotatedString {
@@ -418,6 +421,7 @@ private fun QuestRow(ui: UiState, s: AppState, q: Quest, now: Int) {
                         append("+${won(r.won)}" + if (r.boost) " ▲" else "")
                     }
                     if (late) withStyle(SpanStyle(color = C.red)) { append(" · 지남") }
+                    if (f) withStyle(SpanStyle(color = C.red)) { append(" · 실패") }
                 },
                 style = body(12.5.sp, color = C.soft),
                 modifier = Modifier.padding(top = 2.dp),

@@ -159,6 +159,7 @@ fun AppState.rollover(t: Long): AppState {
         quickDay = t, quickN = 0, quickOk = 0,
         doneLog = s.doneLog.filterKeys { it >= keepFrom },
         skipped = s.skipped.filterKeys { it >= keepFrom },
+        failed = s.failed.filterKeys { it >= t - 400 },
         moved = s.moved.filterKeys { it >= keepFrom },
         dayEarn = s.dayEarn.filterKeys { it >= t - 70 },
         weeklyPaid = s.weeklyPaid.filterKeys { it >= s.wk(t) - 7 },
@@ -235,6 +236,7 @@ fun AppState.payoutSide(x: SideQuest): AppState {
 fun AppState.complete(id: Int, factor: Double = 1.0, nowMin: Int? = null, roll: Double = Math.random()): Pair<AppState, Gain> {
     val q = quests.firstOrNull { it.id == id } ?: return this to Gain()
     if (doneToday.containsKey(id)) return this to Gain()
+    if (isFailed(id)) return unfailQuest(id).complete(id, factor, nowMin, roll)
     val r = reward(q)
     val crit = roll < effSum(Eff.CRIT, q.cat)
     val onTime = q.startMin != null && nowMin != null && kotlin.math.abs(nowMin - q.startMin) <= 30 && effSum(Eff.ON_TIME, q.cat) > 0
@@ -325,7 +327,7 @@ fun AppState.upsertQuest(q: Quest): AppState {
 
 /** 오늘 퀘스트를 미룰 수 있는지: 아직 안 깼고, 이미 한 번 미룬 게 아니고, 하루 2개까지 */
 fun AppState.canPostpone(id: Int): Boolean =
-    !isDone(id) && questsOn(today).any { it.id == id } && id !in moved[today].orEmpty() && skipped[today].orEmpty().size < 2
+    !isDone(id) && !isFailed(id) && questsOn(today).any { it.id == id } && id !in moved[today].orEmpty() && skipped[today].orEmpty().size < 2
 
 /**
  * 놓친(못 할 것 같은) 퀘스트를 내일로 미룬다. 오늘 일정에서 빠지니 연속 달성도 지킬 수 있다.
@@ -435,7 +437,7 @@ fun AppState.uncheckSide(id: Int): AppState {
 fun AppState.checkSide(id: Int): Pair<AppState, Int> {
     val x = side.firstOrNull { it.id == id } ?: return this to 0
     if (x.auto != null || sideDoneThisPeriod(x)) return this to 0
-    var s = copy(side = side.map { if (it.id == id) it.copy(lastDoneDay = today) else it })
+    var s = copy(side = side.map { if (it.id == id) it.copy(lastDoneDay = today, failDay = null) else it })
     var ups = 0
     when (x.kind) {
         SideKind.XP -> { val (a, u) = s.gainXp(x.value); s = a; ups = u }
@@ -793,3 +795,47 @@ fun firstRunState(t: Long): AppState {
         alarms = listOf(Alarm(1, 7, 0, WEEKDAYS, "기상", wakeQuest = true, enabled = false)),
     )
 }
+
+
+// ───────────────────────── 실패 처리 ─────────────────────────
+//
+// 못 한 퀘스트를 솔직하게 '실패'로 닫는다. 벌금·경험치 감소는 없다.
+// - 보상은 없고, 그날은 '다 깬 날'이 아니므로 연속 달성은 끊긴다 (보호막은 그대로 적용).
+//   연속을 지키고 싶으면 '내일로 미루기'를 쓰면 된다.
+// - 주간·월간 리포트에 실패 횟수로 남고, 완료율 분모에 들어간다.
+// - 나중에 해냈으면 완료를 누르면 실패가 지워지고 정상 보상을 받는다.
+
+fun AppState.isFailed(id: Int, day: Long = today): Boolean = id in failed[day].orEmpty()
+
+fun AppState.canFail(id: Int): Boolean =
+    !isDone(id) && !isFailed(id) && questsOn(today).any { it.id == id }
+
+fun AppState.failQuest(id: Int): AppState {
+    if (!canFail(id)) return this
+    return copy(failed = failed + (today to failed[today].orEmpty() + id))
+}
+
+fun AppState.unfailQuest(id: Int): AppState {
+    if (!isFailed(id)) return this
+    val l = failed[today].orEmpty() - id
+    return copy(failed = if (l.isEmpty()) failed - today else failed + (today to l))
+}
+
+fun AppState.sideFailedThisPeriod(x: SideQuest, t: Long = today): Boolean {
+    val d = x.failDay ?: return false
+    return when (x.period) {
+        Period.DAILY -> d == t
+        Period.WEEKLY -> wk(d) == wk(t)
+        Period.MONTHLY -> monthKey(d) == monthKey(t)
+    }
+}
+
+/** 직접 만든 서브퀘스트를 이번 기간 실패로 닫는다 (자동 판정 미션은 앱이 판정하므로 제외) */
+fun AppState.failSide(id: Int): AppState {
+    val x = side.firstOrNull { it.id == id } ?: return this
+    if (x.auto != null || sideDoneThisPeriod(x) || sideFailedThisPeriod(x)) return this
+    return copy(side = side.map { if (it.id == id) it.copy(failDay = today) else it })
+}
+
+fun AppState.unfailSide(id: Int): AppState =
+    copy(side = side.map { if (it.id == id) it.copy(failDay = null) else it })

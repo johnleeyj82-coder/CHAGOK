@@ -101,6 +101,10 @@ import com.zong.lifequest.domain.weekDone
 import com.zong.lifequest.domain.weekReward
 import com.zong.lifequest.domain.weekReport
 import com.zong.lifequest.domain.won
+import com.zong.lifequest.domain.isFailed
+import com.zong.lifequest.domain.canFail
+import com.zong.lifequest.domain.failQuest
+import com.zong.lifequest.domain.unfailQuest
 import com.zong.lifequest.domain.wk
 import com.zong.lifequest.domain.weekAnchor
 import com.zong.lifequest.domain.weekRule
@@ -289,6 +293,22 @@ private fun ColumnScope.QuestDetailSheet(ui: UiState, s: AppState, id: Int) {
             ui.close(); ui.toast("내일로 미뤘어요. 오늘 일정에서 빠져서 연속 달성은 지켜져요")
         }
         Text("하루 2개까지, 한 번 미룬 퀘스트는 다시 미룰 수 없어요", style = body(11.5.sp, color = C.faint), modifier = Modifier.padding(top = 4.dp))
+    }
+    if (today && s.isFailed(id)) {
+        Spacer(Modifier.height(8.dp))
+        GhostButton("실패 처리 취소", Modifier.fillMaxWidth()) {
+            ui.store.update { it.unfailQuest(id) }
+            p.haptic(Haptic.TICK)
+            ui.close(); ui.toast("실패 처리를 취소했어요")
+        }
+    } else if (today && s.canFail(id)) {
+        Spacer(Modifier.height(8.dp))
+        GhostButton("오늘은 실패로 처리", Modifier.fillMaxWidth(), textColor = C.red) {
+            ui.store.update { it.failQuest(id) }
+            p.haptic(Haptic.TICK)
+            ui.close(); ui.toast("실패로 기록했어요. 벌점은 없고, 나중에 해내면 완료를 눌러도 돼요")
+        }
+        Text("보상·벌점 없이 기록만 남아요. 오늘 다 깬 날로는 세지 않아서 연속 달성은 끊겨요(보호막은 적용). 연속을 지키려면 미루기를 써요", style = body(11.5.sp, color = C.faint), modifier = Modifier.padding(top = 4.dp))
     }
     Spacer(Modifier.height(12.dp))
     ListRow("퀘스트 수정") { ui.open(Sheet.QuestEdit(id)) }
@@ -1082,6 +1102,7 @@ private fun ColumnScope.ReportSheet(ui: UiState, s: AppState, ws: Long) {
         ReportTile("모은 돈", won(r.earned), C.gold, Modifier.weight(1f))
         ReportTile("다 깬 날", "${r.perfectDays}일", C.cy, Modifier.weight(1f))
     }
+    if (r.failed > 0) Text("실패로 처리 ${r.failed}번 · 벌점 없이 완료율에만 반영돼요", style = body(12.5.sp, color = C.soft), modifier = Modifier.padding(top = 8.dp))
     Text("분류별 완료", style = body(13.sp, FontWeight.Bold, C.soft), modifier = Modifier.padding(top = 18.dp, bottom = 8.dp))
     val max = (r.byCat.values.maxOrNull() ?: 1).coerceAtLeast(1)
     for (c in Cat.entries) {
@@ -1130,6 +1151,7 @@ private fun ColumnScope.MonthReportSheet(ui: UiState, s: AppState, ms: Long) {
         ReportTile("모은 돈", won(r.earned), C.gold, Modifier.weight(1f))
         ReportTile("다 깬 날", "${r.perfectDays}일", C.cy, Modifier.weight(1f))
     }
+    if (r.failed > 0) Text("실패로 처리 ${r.failed}번 · 벌점 없이 완료율에만 반영돼요", style = body(12.5.sp, color = C.soft), modifier = Modifier.padding(top = 8.dp))
     Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         ReportTile("쓴 돈", won(r.spent), C.ink, Modifier.weight(1f))
         ReportTile("깬 퀘스트", "${r.done}/${r.scheduled}", C.aq, Modifier.weight(1f))
