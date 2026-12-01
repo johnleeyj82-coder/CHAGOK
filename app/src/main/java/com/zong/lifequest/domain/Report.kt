@@ -125,3 +125,42 @@ fun AppState.difficultyTips(): List<String> {
     }
     return tips.sortedByDescending { it.first }.map { it.second }.take(3)
 }
+
+// ───────────────────────── 하루 기록 (잔디 칸 누르기) ─────────────────────────
+
+enum class DayMark { DONE, FAILED, MOVED, MISSED, OPEN }
+
+data class DayItem(val title: String, val cat: Cat?, val mark: DayMark)
+
+data class DayLog(val day: Long, val items: List<DayItem>, val earned: Long, val known: Boolean) {
+    val done: Int get() = items.count { it.mark == DayMark.DONE }
+    val total: Int get() = items.count { it.mark != DayMark.MOVED }
+}
+
+/**
+ * 그날 깬 것, 실패한 것, 미룬 것, 못 한 것. 일정은 지금의 퀘스트 설정으로 계산하므로
+ * 나중에 요일을 바꾼 퀘스트는 예전 날짜에 다르게 보일 수 있다. 깬·실패·미룬 기록은 그날 그대로다.
+ */
+fun AppState.dayLog(d: Long): DayLog {
+    if (since > 0 && d < since || d > today) return DayLog(d, emptyList(), 0, false)
+    val done = doneLog[d].orEmpty()
+    val fail = failed[d].orEmpty()
+    val skip = skipped[d].orEmpty()
+    val items = ArrayList<DayItem>()
+    val seen = HashSet<Int>()
+    fun title(id: Int) = quests.firstOrNull { it.id == id }
+    for (q in questsOn(d)) {
+        seen += q.id
+        val m = when {
+            q.id in done -> DayMark.DONE
+            q.id in fail -> DayMark.FAILED
+            d == today -> DayMark.OPEN
+            else -> DayMark.MISSED
+        }
+        items += DayItem(q.title, q.cat, m)
+    }
+    for (id in done) if (seen.add(id)) items += DayItem(title(id)?.title ?: "지운 퀘스트", title(id)?.cat, DayMark.DONE)
+    for (id in skip) if (seen.add(id)) items += DayItem(title(id)?.title ?: "지운 퀘스트", title(id)?.cat, DayMark.MOVED)
+    val order = listOf(DayMark.DONE, DayMark.OPEN, DayMark.FAILED, DayMark.MOVED, DayMark.MISSED)
+    return DayLog(d, items.sortedBy { order.indexOf(it.mark) }, dayEarn[d] ?: 0L, true)
+}

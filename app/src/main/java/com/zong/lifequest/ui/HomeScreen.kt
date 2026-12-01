@@ -75,6 +75,13 @@ import com.zong.lifequest.domain.flame
 import com.zong.lifequest.domain.fmtMin
 import com.zong.lifequest.domain.fmtTime
 import com.zong.lifequest.domain.isDone
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import com.zong.lifequest.domain.dayName
+import com.zong.lifequest.domain.DayMark
+import com.zong.lifequest.domain.dayLog
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
 import com.zong.lifequest.domain.isFailed
 import com.zong.lifequest.domain.periodDays
 import com.zong.lifequest.domain.planSaved
@@ -523,7 +530,50 @@ private fun GoalCard(ui: UiState, s: AppState) {
                 Box(Modifier.padding(start = 3.dp).size(10.dp).clip(RoundedCornerShape(3.dp)).background(grassColor(l)))
             }
         }
-        Grass(s)
+        var sel by remember { mutableStateOf<Long?>(null) }
+        Grass(s, sel) { d -> sel = if (sel == d) null else d }
+        val picked = sel
+        if (picked == null) Text("칸을 누르면 그날 깬 퀘스트를 볼 수 있어요", style = body(12.sp, color = C.faint), modifier = Modifier.padding(top = 8.dp))
+        else DayLogBox(s, picked)
+    }
+}
+
+@Composable
+private fun DayLogBox(s: AppState, day: Long) {
+    val log = s.dayLog(day)
+    val d = java.time.LocalDate.ofEpochDay(day)
+    Column(
+        Modifier
+            .padding(top = 12.dp)
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(C.pn2)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("${d.monthValue}/${d.dayOfMonth}(${dayName(dayOf(day))})" + if (day == s.today) " 오늘" else "", style = body(13.5.sp, FontWeight.Bold, C.ink), modifier = Modifier.weight(1f))
+            if (log.known && log.total > 0) Text("${log.done}/${log.total} 완료", style = hud(12.5.sp, FontWeight.Bold, C.amb))
+            if (log.earned > 0) Text(" · +${won(log.earned)}", style = hud(12.5.sp, FontWeight.SemiBold, C.gold))
+        }
+        when {
+            !log.known -> Text("앱을 쓰기 전이라 기록이 없어요", style = body(12.5.sp, color = C.soft), modifier = Modifier.padding(top = 6.dp))
+            log.items.isEmpty() -> Text("퀘스트가 없는 날이었어요", style = body(12.5.sp, color = C.soft), modifier = Modifier.padding(top = 6.dp))
+        }
+        for (it in log.items) {
+            val (mark, col, label) = when (it.mark) {
+                DayMark.DONE -> Triple("✓", C.amb, "")
+                DayMark.FAILED -> Triple("✕", C.red, "실패")
+                DayMark.MOVED -> Triple("→", C.cy, "다음 날로 미룸")
+                DayMark.MISSED -> Triple("·", C.faint, "못 함")
+                DayMark.OPEN -> Triple("○", C.soft, "아직")
+            }
+            Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(mark, style = body(13.sp, FontWeight.Bold, col), modifier = Modifier.width(18.dp))
+                it.cat?.let { c -> Text(c.abbr, style = hud(11.sp, FontWeight.Bold, c.col), modifier = Modifier.width(34.dp)) }
+                Text(it.title, style = body(13.5.sp, color = if (it.mark == DayMark.DONE) C.ink else C.soft), modifier = Modifier.weight(1f))
+                if (label.isNotEmpty()) Text(label, style = body(12.sp, color = col))
+            }
+        }
     }
 }
 
@@ -537,7 +587,7 @@ fun grassColor(level: Int): Color = when (level) {
 
 /** 잔디: 하루 완료율만큼 진해진다. 목표 기간 전체를 보여 준다 */
 @Composable
-private fun Grass(s: AppState) {
+private fun Grass(s: AppState, sel: Long?, onPick: (Long) -> Unit) {
     val g = s.goal ?: return
     val total = s.periodDays()
     val days = minOf(total, 26 * 7)
@@ -549,7 +599,16 @@ private fun Grass(s: AppState) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val gap = 4.dp
         val cell = ((maxWidth - gap * (cols - 1)) / cols).coerceAtMost(26.dp)
-        Canvas(Modifier.fillMaxWidth().height(cell * 7 + gap * 6)) {
+        Canvas(
+            Modifier.fillMaxWidth().height(cell * 7 + gap * 6).pointerInput(start, days, off) {
+                detectTapGestures { pos ->
+                    val step = cell.toPx() + gap.toPx()
+                    val idx = (pos.x / step).toInt() * 7 + (pos.y / step).toInt().coerceIn(0, 6)
+                    val day = start + (idx - off)
+                    if (idx - off in 0 until days && day <= s.today) onPick(day)
+                }
+            },
+        ) {
             val c = cell.toPx()
             val gp = gap.toPx()
             for (i in 0 until days) {
@@ -566,6 +625,7 @@ private fun Grass(s: AppState) {
                         val lv = when { v >= 1.0 -> 4; v >= 0.75 -> 3; v >= 0.5 -> 2; v > 0 -> 1; else -> 0 }
                         drawRoundRect(grassColor(lv), tl, Size(c, c), rad)
                         if (day == s.today) drawRoundRect(C.ink, tl - Offset(2f, 2f), Size(c + 4f, c + 4f), rad, style = Stroke(2.dp.toPx()))
+                        if (day == sel) drawRoundRect(C.cy, tl - Offset(2f, 2f), Size(c + 4f, c + 4f), rad, style = Stroke(2.5.dp.toPx()))
                     }
                 }
             }

@@ -149,8 +149,8 @@ fun AppState.rollover(t: Long): AppState {
     }
 
     // 6) 오늘 기록 비우기, 오래된 기록 정리
-    // 월간 리포트를 위해 두 달 치 남긴다
-    val keepFrom = t - 62
+    // 잔디(최대 26주)에서 지난 기록을 볼 수 있게 넉넉히 남긴다
+    val keepFrom = t - 400
     s = s.copy(
         today = t,
         doneToday = emptyMap(),
@@ -161,7 +161,7 @@ fun AppState.rollover(t: Long): AppState {
         skipped = s.skipped.filterKeys { it >= keepFrom },
         failed = s.failed.filterKeys { it >= t - 400 },
         moved = s.moved.filterKeys { it >= keepFrom },
-        dayEarn = s.dayEarn.filterKeys { it >= t - 70 },
+        dayEarn = s.dayEarn.filterKeys { it >= keepFrom },
         weeklyPaid = s.weeklyPaid.filterKeys { it >= s.wk(t) - 7 },
         pays = s.pays.sortedByDescending { it.timeMillis }.take(600),
         inbox = s.inbox + msgs,
@@ -790,6 +790,7 @@ fun firstRunState(t: Long): AppState {
         nextId = 100,
         quests = qs,
         today = t,
+        since = t,
         quickDay = t,
         goal = Goal("무선 이어폰", 100_000, 0, t, t + 44),
         alarms = listOf(Alarm(1, 7, 0, WEEKDAYS, "기상", wakeQuest = true, enabled = false)),
