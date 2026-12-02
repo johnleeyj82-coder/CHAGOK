@@ -44,6 +44,11 @@ import com.zong.lifequest.domain.pending
 import com.zong.lifequest.domain.pendingIncome
 import com.zong.lifequest.domain.spentIn
 import com.zong.lifequest.domain.won
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import com.zong.lifequest.domain.toggleStashPart
 import com.zong.lifequest.ui.theme.C
 import com.zong.lifequest.ui.theme.body
 import com.zong.lifequest.ui.theme.hud
@@ -131,6 +136,9 @@ fun BookScreen(ui: UiState, s: AppState) {
 
             SecHeader("월급 나눠 담기", "규칙 수정") { ui.open(Sheet.SplitRules) }
             SplitCard(ui, s, month)
+
+            SecHeader("용돈·추가 입금", "+ 기록") { ui.open(Sheet.Stash()) }
+            StashCard(ui, s)
 
             if (pendInc.isNotEmpty()) {
                 SecHeader("확인할 입금", trailing = "${pendInc.size}")
@@ -343,3 +351,47 @@ private fun Donut(s: AppState, month: String) {
 }
 
 private fun manOf(n: Long): String = if (n % 10_000 == 0L) "${n / 10_000}만" else "%,.1f만".format(n / 10_000.0)
+
+/** 용돈 등 추가 입금을 어디에 얼마 넣었는지. 다 체크 안 된 것과 최근 것 위주로 */
+@Composable
+private fun StashCard(ui: UiState, s: AppState) {
+    var all by remember { mutableStateOf(false) }
+    val list = s.stashes.sortedByDescending { it.day }
+    val shown = if (all) list else list.filter { !it.allDone }.ifEmpty { list.take(2) }.let { l -> (l + list.take(3)).distinct().take(4) }
+    Panel {
+        if (list.isEmpty()) {
+            Text("용돈을 받으면 어느 계좌에 얼마 넣었는지 적어 두세요. 하나씩 체크하면 잔액에도 반영돼요.", style = body(13.sp, color = C.soft))
+            return@Panel
+        }
+        shown.forEachIndexed { k, st ->
+            if (k > 0) Divider()
+            val d = java.time.LocalDate.ofEpochDay(st.day)
+            Row(Modifier.fillMaxWidth().press(scaleTo = 0.99f) { ui.open(Sheet.Stash(st.id)) }.padding(top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(st.title, style = body(14.5.sp, FontWeight.Bold, C.ink))
+                Text("  ${d.monthValue}/${d.dayOfMonth}" + (st.from?.let { " · $it" } ?: ""), style = body(12.sp, color = C.soft), modifier = Modifier.weight(1f))
+                Text(won(st.total), style = hud(14.sp, FontWeight.SemiBold, C.ink))
+                Text(" ›", style = body(13.sp, color = C.faint))
+            }
+            st.parts.forEachIndexed { i, p ->
+                Row(
+                    Modifier.fillMaxWidth().press(scaleTo = 0.98f) { ui.store.update { it.toggleStashPart(st.id, i) } }.padding(vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        Modifier.size(20.dp).clip(RoundedCornerShape(6.dp)).background(if (p.done) C.aq else C.pn2),
+                        contentAlignment = Alignment.Center,
+                    ) { if (p.done) Text("✓", style = body(12.sp, FontWeight.Bold, C.bg)) }
+                    Spacer(Modifier.width(10.dp))
+                    Text(p.account, style = body(13.5.sp, color = if (p.done) C.soft else C.ink), modifier = Modifier.weight(1f))
+                    Text(won(p.amount), style = hud(13.5.sp, FontWeight.SemiBold, if (p.done) C.soft else C.ink))
+                }
+            }
+            if (st.parts.isEmpty()) Text("아직 넣은 곳을 안 적었어요. 눌러서 적어 주세요", style = body(12.5.sp, color = C.amb), modifier = Modifier.padding(bottom = 6.dp))
+            else if (st.left > 0) Text("남은 ${won(st.left)}" + (st.from?.let { "은 $it 에 있어요" } ?: ""), style = body(12.sp, color = C.faint), modifier = Modifier.padding(bottom = 6.dp))
+            else if (st.left < 0) Text("받은 돈보다 ${won(-st.left)} 더 넣었어요", style = body(12.sp, color = C.red), modifier = Modifier.padding(bottom = 6.dp))
+        }
+        if (list.size > shown.size || all) {
+            Text(if (all) "접기" else "지난 기록 모두 보기 (${list.size})", style = body(12.5.sp, color = C.cy), modifier = Modifier.padding(top = 8.dp).press { all = !all })
+        }
+    }
+}

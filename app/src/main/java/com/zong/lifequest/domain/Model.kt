@@ -135,6 +135,25 @@ data class SplitRun(
     val from: String? = null,
 )
 
+/** 용돈·추가 입금을 어느 계좌에 얼마 넣었는지 */
+@Serializable
+data class StashPart(val account: String, val amount: Long, val done: Boolean = false)
+
+@Serializable
+data class Stash(
+    val id: Long,
+    val day: Long,
+    val title: String,
+    val total: Long,
+    /** 돈이 들어온 계좌. 체크하면 여기서 빠지고 담은 계좌로 들어간다. null 이면 현금 등 (빼지 않음) */
+    val from: String? = null,
+    val parts: List<StashPart> = emptyList(),
+) {
+    val placed: Long get() = parts.sumOf { it.amount }
+    val left: Long get() = total - placed
+    val allDone: Boolean get() = parts.isNotEmpty() && parts.all { it.done } && left <= 0
+}
+
 @Serializable
 data class Account(
     val name: String,
@@ -273,6 +292,8 @@ data class AppState(
     val income: Long = 1_400_000,
     val split: List<SplitRule> = defaultSplit(),
     val splitRun: SplitRun? = null,
+    /** 용돈·추가 입금 나눠 담기 기록 */
+    val stashes: List<Stash> = emptyList(),
     val budget: Long = 600_000,
     /** 한 달에 생활비에서 남기고 싶은 금액 (절약 목표) */
     val saveGoal: Long = 100_000,

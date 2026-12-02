@@ -840,3 +840,43 @@ fun AppState.failSide(id: Int): AppState {
 
 fun AppState.unfailSide(id: Int): AppState =
     copy(side = side.map { if (it.id == id) it.copy(failDay = null) else it })
+
+
+// ───────────────────────── 용돈·추가 입금 나눠 담기 ─────────────────────────
+
+/** 체크된 칸의 돈 이동을 계좌 잔액에 반영(sign=1) 또는 되돌림(-1) */
+private fun AppState.applyStashPart(st: Stash, part: StashPart, sign: Int): AppState {
+    if (!part.done || part.amount == 0L) return this
+    var s = moveAcct(part.account, part.amount * sign)
+    if (st.from != null && st.from != part.account) s = s.moveAcct(st.from, -part.amount * sign)
+    return s
+}
+
+private fun AppState.applyStash(st: Stash, sign: Int): AppState =
+    st.parts.fold(this) { acc, p -> acc.applyStashPart(st, p, sign) }
+
+/** 새로 만들거나(id=0) 고친다. 고칠 때는 예전 이동을 되돌리고 새로 반영한다 */
+fun AppState.saveStash(st: Stash): AppState {
+    val parts = st.parts.filter { it.account.isNotBlank() }
+    val old = stashes.firstOrNull { it.id == st.id && st.id != 0L }
+    var s = if (old != null) applyStash(old, -1) else this
+    val n = st.copy(id = old?.id ?: (System.currentTimeMillis().coerceAtLeast((stashes.maxOfOrNull { it.id } ?: 0L) + 1)), parts = parts)
+    s = s.applyStash(n, 1)
+    val list = if (old != null) s.stashes.map { if (it.id == n.id) n else it } else s.stashes + n
+    return s.copy(stashes = list.sortedByDescending { it.day }.take(200))
+}
+
+/** 한 칸 체크/해제: 체크하면 그 계좌로 옮긴 것으로 본다 */
+fun AppState.toggleStashPart(id: Long, i: Int): AppState {
+    val st = stashes.firstOrNull { it.id == id } ?: return this
+    val part = st.parts.getOrNull(i) ?: return this
+    val np = part.copy(done = !part.done)
+    val s = if (part.done) applyStashPart(st, part, -1) else applyStashPart(st, np, 1)
+    val ns = st.copy(parts = st.parts.mapIndexed { j, p -> if (j == i) np else p })
+    return s.copy(stashes = s.stashes.map { if (it.id == id) ns else it })
+}
+
+fun AppState.deleteStash(id: Long): AppState {
+    val st = stashes.firstOrNull { it.id == id } ?: return this
+    return applyStash(st, -1).let { it.copy(stashes = it.stashes.filterNot { x -> x.id == id }) }
+}

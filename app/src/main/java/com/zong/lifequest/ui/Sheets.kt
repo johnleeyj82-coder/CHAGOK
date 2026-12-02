@@ -101,6 +101,11 @@ import com.zong.lifequest.domain.weekDone
 import com.zong.lifequest.domain.weekReward
 import com.zong.lifequest.domain.weekReport
 import com.zong.lifequest.domain.won
+import com.zong.lifequest.domain.millisToDay
+import com.zong.lifequest.domain.deleteStash
+import com.zong.lifequest.domain.saveStash
+import com.zong.lifequest.domain.StashPart
+import com.zong.lifequest.domain.Stash
 import com.zong.lifequest.domain.isFailed
 import com.zong.lifequest.domain.canFail
 import com.zong.lifequest.domain.failQuest
@@ -141,6 +146,7 @@ fun SheetContent(ui: UiState, s: AppState, sh: Sheet) {
             is Sheet.Income -> IncomeSheet(ui, s, sh.id, sh.fromNotice)
             Sheet.Split -> SplitSheet(ui, s)
             Sheet.SplitRules -> SplitRulesSheet(ui, s)
+            is Sheet.Stash -> StashSheet(ui, s, sh.id, sh.payId)
             Sheet.Weather -> WeatherSheet(ui, s)
             Sheet.Me -> MeSheet(ui, s)
             Sheet.Cats -> CatsSheet(ui, s)
@@ -685,6 +691,14 @@ private fun ColumnScope.IncomeSheet(ui: UiState, s: AppState, id: Long, fromNoti
     PressButton(if (salary) "기록하고 나눠 담기" else "기록", Modifier.fillMaxWidth(), big = true, enabled = acctOk) {
         ui.store.update { it.recordIncome(id, fromNotice) }
         if (salary) ui.open(Sheet.Split) else { ui.close(); ui.toast("입금으로 기록했어요") }
+    }
+    if (!salary) {
+        Spacer(Modifier.height(8.dp))
+        GhostButton("기록하고 어디에 얼마 넣었는지 적기", Modifier.fillMaxWidth(), color = C.pn2, textColor = C.aq) {
+            if (!acctOk) { ui.toast("들어온 계좌를 먼저 골라 주세요"); return@GhostButton }
+            ui.store.update { it.recordIncome(id, fromNotice) }
+            ui.open(Sheet.Stash(0, id))
+        }
     }
     Spacer(Modifier.height(8.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1233,4 +1247,80 @@ private fun ColumnScope.LedgerResetSheet(ui: UiState, s: AppState) {
     Item(3, "이번 달 월급 나눠 담기 다시 하기", "나눠 담기 진행 상황만 처음으로", { st -> st.copy(splitRun = null) }, "나눠 담기를 처음으로 돌렸어요")
     Spacer(Modifier.height(12.dp))
     Text("기록 하나만 고치거나 지울 때는 그 기록을 눌러요 (이름·금액, 지출↔수입, 계좌, 분류, 지우기)", style = body(12.sp, color = C.faint))
+}
+
+
+// ───────────────────────── 용돈·추가 입금 나눠 담기 ─────────────────────────
+
+@Composable
+private fun ColumnScope.StashSheet(ui: UiState, s: AppState, id: Long, payId: Long) {
+    val old = s.stashes.firstOrNull { it.id == id }
+    val pay = s.pays.firstOrNull { it.id == payId }
+    var title by remember(id) { mutableStateOf(old?.title ?: "용돈") }
+    var total by remember(id) { mutableStateOf((old?.total ?: pay?.amount ?: 0L).takeIf { it > 0 }?.toString() ?: "") }
+    var from by remember(id) { mutableStateOf(old?.from ?: pay?.account) }
+    val parts = remember(id) { androidx.compose.runtime.mutableStateListOf<StashPart>().apply { addAll(old?.parts ?: emptyList()) } }
+    val amts = remember(id) { androidx.compose.runtime.mutableStateListOf<String>().apply { addAll(old?.parts?.map { it.amount.toString() } ?: emptyList()) } }
+    var delArm by remember(id) { mutableStateOf(false) }
+    Title(if (old == null) "어디에 얼마 넣었나요" else "나눠 담기 고치기", "용돈·추가 입금")
+    FieldLabel("이름")
+    Field(title, { title = it }, placeholder = "용돈")
+    FieldLabel("받은 돈(원)")
+    Field(total, { total = it }, number = true, placeholder = "100000")
+    if (s.accounts.isNotEmpty()) {
+        FieldLabel("들어온 곳", trailing = "체크하면 여기서 빠져요")
+        ChipRow {
+            Chip("현금·모름", from == null) { from = null }
+            for (a in s.accounts) Chip(a.name, from == a.name) { from = a.name }
+        }
+    }
+    FieldLabel("넣은 곳")
+    parts.forEachIndexed { i, p ->
+        Column(Modifier.padding(bottom = 10.dp)) {
+            ChipRow {
+                for (a in s.accounts) Chip(a.name, p.account == a.name) { parts[i] = p.copy(account = a.name) }
+            }
+            Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Field(amts[i], { amts[i] = it }, Modifier.weight(1f), placeholder = "금액", number = true)
+                Spacer(Modifier.width(8.dp))
+                GhostButton("빼기") { parts.removeAt(i); amts.removeAt(i) }
+            }
+        }
+    }
+    GhostButton("+ 넣은 곳 추가", Modifier.fillMaxWidth()) {
+        val used = parts.map { it.account }.toSet()
+        parts.add(StashPart(s.accounts.firstOrNull { it.name !in used && it.name != from }?.name ?: s.accounts.firstOrNull()?.name ?: "", 0))
+        amts.add("")
+    }
+    val tot = total.toLongOrNull() ?: 0L
+    val placed = amts.sumOf { it.toLongOrNull() ?: 0L }
+    Preview {
+        Row {
+            Text("넣은 돈", style = body(13.sp, color = C.soft), modifier = Modifier.weight(1f))
+            Text("${won(placed)} / ${won(tot)}", style = hud(13.sp, FontWeight.Bold, C.ink))
+        }
+        Text(
+            when {
+                tot == 0L -> "받은 돈을 적어 주세요"
+                placed < tot -> "아직 ${won(tot - placed)} 남았어요 (그냥 두면 들어온 곳에 남아요)"
+                placed > tot -> "받은 돈보다 ${won(placed - tot)} 더 넣었어요"
+                else -> "딱 맞게 나눴어요"
+            },
+            style = body(12.5.sp, color = if (placed > tot) C.red else C.soft), modifier = Modifier.padding(top = 4.dp),
+        )
+        Text("저장한 뒤 카드에서 하나씩 체크하면 그 계좌 잔액에 반영돼요", style = body(12.sp, color = C.faint), modifier = Modifier.padding(top = 4.dp))
+    }
+    Spacer(Modifier.height(16.dp))
+    PressButton("저장", Modifier.fillMaxWidth(), big = true, enabled = tot > 0) {
+        val ps = parts.mapIndexed { i, p -> p.copy(amount = amts.getOrNull(i)?.toLongOrNull() ?: 0L) }.filter { it.amount > 0 && it.account.isNotBlank() }
+        val day = pay?.timeMillis?.let { millisToDay(it) } ?: old?.day ?: s.today
+        ui.store.update { it.saveStash(Stash(old?.id ?: 0L, day, title.trim().ifEmpty { "용돈" }, tot, from, ps)) }
+        ui.close(); ui.toast("저장했어요")
+    }
+    if (old != null) {
+        Spacer(Modifier.height(12.dp))
+        ListRow(if (delArm) "한 번 더 누르면 지워요 (체크한 이동도 되돌려요)" else "이 기록 지우기", danger = true) {
+            if (!delArm) delArm = true else { ui.store.update { it.deleteStash(old.id) }; ui.close(); ui.toast("지웠어요") }
+        }
+    }
 }

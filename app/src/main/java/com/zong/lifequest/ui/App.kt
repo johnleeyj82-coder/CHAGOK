@@ -83,6 +83,7 @@ sealed interface Sheet {
     data class Income(val id: Long, val fromNotice: Boolean) : Sheet
     data object Split : Sheet
     data object SplitRules : Sheet
+    data class Stash(val id: Long = 0, val payId: Long = 0) : Sheet
     data object Weather : Sheet
     data object Me : Sheet
     data object Cats : Sheet
