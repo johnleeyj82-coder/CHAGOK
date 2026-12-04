@@ -35,5 +35,6 @@ object Ic {
     val info = line("info", "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5M12 8h.01")
     val chev = line("chev", "M9 6l6 6-6 6")
     val back = line("back", "M15 6l-6 6 6 6")
+    val pin = line("pin", "M12 21s7-6.2 7-11.5a7 7 0 0 0-14 0C5 14.8 12 21 12 21zM12 12a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z")
     val drop = line("drop", "M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z")
 }

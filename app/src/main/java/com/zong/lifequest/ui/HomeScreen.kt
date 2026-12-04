@@ -62,6 +62,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -672,6 +673,14 @@ fun WeatherChip(s: AppState, hasLocation: Boolean, onClick: () -> Unit) {
         WeatherIcon(w, Modifier.size(34.dp))
         Spacer(Modifier.width(10.dp))
         Column {
+            val place = w?.place.orEmpty()
+            if (place.isNotBlank()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Ic.pin, null, tint = C.soft, modifier = Modifier.size(11.dp))
+                    Spacer(Modifier.width(3.dp))
+                    Text(place, style = body(11.5.sp, FontWeight.SemiBold, C.soft), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
             if (w == null) {
                 Text("--° / --°", style = hud(20.sp, FontWeight.Bold, C.ink))
                 Text("${todayLabel()} · " + if (hasLocation) "날씨 불러오는 중" else "눌러서 날씨 켜기", style = body(12.5.sp, color = C.soft))

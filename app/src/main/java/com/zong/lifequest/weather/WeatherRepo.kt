@@ -9,6 +9,7 @@ import android.location.LocationManager
 import android.os.Build
 import com.zong.lifequest.domain.HourWx
 import com.zong.lifequest.domain.Weather
+import com.zong.lifequest.domain.placeName
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -79,6 +80,6 @@ object WeatherRepo {
     private fun place(ctx: Context, lat: Double, lon: Double): String = runCatching {
         @Suppress("DEPRECATION")
         val a = Geocoder(ctx, Locale.KOREA).getFromLocation(lat, lon, 1)?.firstOrNull()
-        a?.subLocality ?: a?.thoroughfare ?: a?.locality ?: ""
+        if (a == null) "" else placeName(a.getAddressLine(0), a.adminArea, a.locality, a.subLocality, a.thoroughfare)
     }.getOrDefault("")
 }
