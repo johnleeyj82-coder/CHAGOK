@@ -130,7 +130,8 @@ fun AppState.difficultyTips(): List<String> {
 
 enum class DayMark { DONE, FAILED, MOVED, MISSED, OPEN }
 
-data class DayItem(val title: String, val cat: Cat?, val mark: DayMark)
+/** id: 고칠 수 있는 퀘스트면 그 id (지운 퀘스트·미룬 퀘스트는 null) */
+data class DayItem(val title: String, val cat: Cat?, val mark: DayMark, val id: Int? = null)
 
 data class DayLog(val day: Long, val items: List<DayItem>, val earned: Long, val known: Boolean) {
     val done: Int get() = items.count { it.mark == DayMark.DONE }
@@ -157,9 +158,9 @@ fun AppState.dayLog(d: Long): DayLog {
             d == today -> DayMark.OPEN
             else -> DayMark.MISSED
         }
-        items += DayItem(q.title, q.cat, m)
+        items += DayItem(q.title, q.cat, m, q.id)
     }
-    for (id in done) if (seen.add(id)) items += DayItem(title(id)?.title ?: "지운 퀘스트", title(id)?.cat, DayMark.DONE)
+    for (id in done) if (seen.add(id)) items += DayItem(title(id)?.title ?: "지운 퀘스트", title(id)?.cat, DayMark.DONE, title(id)?.id)
     for (id in skip) if (seen.add(id)) items += DayItem(title(id)?.title ?: "지운 퀘스트", title(id)?.cat, DayMark.MOVED)
     val order = listOf(DayMark.DONE, DayMark.OPEN, DayMark.FAILED, DayMark.MOVED, DayMark.MISSED)
     return DayLog(d, items.sortedBy { order.indexOf(it.mark) }, dayEarn[d] ?: 0L, true)
