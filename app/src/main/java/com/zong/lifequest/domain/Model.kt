@@ -260,6 +260,8 @@ data class AppState(
     val hist: Map<Long, Double> = emptyMap(),
     /** 날짜 → 그날 저금통에 들어간 돈 (리포트용, 최근 70일) */
     val dayEarn: Map<Long, Long> = emptyMap(),
+    /** 날짜 → 퀘스트 id → 그날 받은 보상 (지난 기록 고치기에서 되돌릴 때 쓴다, 최근 8일). 키 -1 은 연속 달성 보너스 */
+    val pastPaid: Map<Long, Map<Int, Completion>> = emptyMap(),
 
     // 성장
     val lv: Int = 1,

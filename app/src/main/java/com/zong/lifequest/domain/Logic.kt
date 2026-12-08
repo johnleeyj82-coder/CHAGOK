@@ -162,6 +162,8 @@ fun AppState.rollover(t: Long): AppState {
         failed = s.failed.filterKeys { it >= t - 400 },
         moved = s.moved.filterKeys { it >= keepFrom },
         dayEarn = s.dayEarn.filterKeys { it >= keepFrom },
+        pastPaid = (s.pastPaid + (old to (doneToday + (if (streakDay == old && streakBonusToday > 0) mapOf(STREAK_KEY to Completion(streakBonusToday, 0)) else emptyMap()))))
+            .filterKeys { it >= t - PAST_EDIT_DAYS - 1 },
         weeklyPaid = s.weeklyPaid.filterKeys { it >= s.wk(t) - 7 },
         pays = s.pays.sortedByDescending { it.timeMillis }.take(600),
         inbox = s.inbox + msgs,

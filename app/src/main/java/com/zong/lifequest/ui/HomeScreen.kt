@@ -81,6 +81,9 @@ import androidx.compose.runtime.mutableStateOf
 import com.zong.lifequest.domain.dayName
 import com.zong.lifequest.domain.DayMark
 import com.zong.lifequest.domain.dayLog
+import com.zong.lifequest.domain.canEditPast
+import com.zong.lifequest.domain.setPastMark
+import com.zong.lifequest.domain.PAST_EDIT_DAYS
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectTapGestures
 import com.zong.lifequest.domain.isFailed
@@ -535,14 +538,17 @@ private fun GoalCard(ui: UiState, s: AppState) {
         Grass(s, sel) { d -> sel = if (sel == d) null else d }
         val picked = sel
         if (picked == null) Text("칸을 누르면 그날 깬 퀘스트를 볼 수 있어요", style = body(12.sp, color = C.faint), modifier = Modifier.padding(top = 8.dp))
-        else DayLogBox(s, picked)
+        else DayLogBox(ui, s, picked)
     }
 }
 
 @Composable
-private fun DayLogBox(s: AppState, day: Long) {
+private fun DayLogBox(ui: UiState, s: AppState, day: Long) {
+    val p = LocalPlatform.current
     val log = s.dayLog(day)
     val d = java.time.LocalDate.ofEpochDay(day)
+    val editable = log.known && s.canEditPast(day) && log.items.any { it.id != null && it.mark != DayMark.MOVED }
+    var editing by remember(day) { mutableStateOf(false) }
     Column(
         Modifier
             .padding(top = 12.dp)
@@ -555,10 +561,28 @@ private fun DayLogBox(s: AppState, day: Long) {
             Text("${d.monthValue}/${d.dayOfMonth}(${dayName(dayOf(day))})" + if (day == s.today) " 오늘" else "", style = body(13.5.sp, FontWeight.Bold, C.ink), modifier = Modifier.weight(1f))
             if (log.known && log.total > 0) Text("${log.done}/${log.total} 완료", style = hud(12.5.sp, FontWeight.Bold, C.amb))
             if (log.earned > 0) Text(" · +${won(log.earned)}", style = hud(12.5.sp, FontWeight.SemiBold, C.gold))
+            if (editable) {
+                Text(
+                    if (editing) "다 고침" else "고치기",
+                    style = body(12.5.sp, FontWeight.Bold, if (editing) C.onAmb else C.cy),
+                    modifier = Modifier
+                        .padding(start = 8.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (editing) C.amb else C.pn)
+                        .press { p.haptic(Haptic.TICK); editing = !editing }
+                        .padding(horizontal = 9.dp, vertical = 5.dp),
+                )
+            }
         }
         when {
             !log.known -> Text("앱을 쓰기 전이라 기록이 없어요", style = body(12.5.sp, color = C.soft), modifier = Modifier.padding(top = 6.dp))
             log.items.isEmpty() -> Text("퀘스트가 없는 날이었어요", style = body(12.5.sp, color = C.soft), modifier = Modifier.padding(top = 6.dp))
+        }
+        if (editing) {
+            Text(
+                "깜빡한 기록을 바로잡아요. 완료로 바꾸면 기본 보상과 EXP를 받고, 완료를 취소하면 그 보상을 되돌려요. 연속 달성도 다시 세요.",
+                style = body(12.sp, color = C.soft), modifier = Modifier.padding(top = 6.dp),
+            )
         }
         for (it in log.items) {
             val (mark, col, label) = when (it.mark) {
@@ -572,8 +596,41 @@ private fun DayLogBox(s: AppState, day: Long) {
                 Text(mark, style = body(13.sp, FontWeight.Bold, col), modifier = Modifier.width(18.dp))
                 it.cat?.let { c -> Text(c.abbr, style = hud(11.sp, FontWeight.Bold, c.col), modifier = Modifier.width(34.dp)) }
                 Text(it.title, style = body(13.5.sp, color = if (it.mark == DayMark.DONE) C.ink else C.soft), modifier = Modifier.weight(1f))
-                if (label.isNotEmpty()) Text(label, style = body(12.sp, color = col))
+                if (label.isNotEmpty() && !(editing && it.id != null && it.mark != DayMark.MOVED)) Text(label, style = body(12.sp, color = col))
             }
+            val id = it.id
+            if (editing && id != null && it.mark != DayMark.MOVED) {
+                Row(Modifier.padding(start = 18.dp, top = 5.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for ((m, text, c) in listOf(Triple(DayMark.DONE, "완료", C.amb), Triple(DayMark.FAILED, "실패", C.red), Triple(DayMark.MISSED, "못 함", C.soft))) {
+                        val on = it.mark == m
+                        Text(
+                            text,
+                            style = body(12.5.sp, FontWeight.Bold, if (on) C.onAmb else c),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (on) c else C.pn)
+                                .press {
+                                    if (on) return@press
+                                    val before = ui.store.value
+                                    val after = ui.store.update { st -> st.setPastMark(day, id, m) }
+                                    val diff = (after.goal?.saved ?: 0) - (before.goal?.saved ?: 0)
+                                    p.haptic(if (m == DayMark.DONE) Haptic.PRESS else Haptic.TICK)
+                                    ui.toast(
+                                        when {
+                                            diff > 0 -> "완료로 고쳤어요 · +${won(diff)}"
+                                            diff < 0 -> "기록을 고쳤어요 · ${won(diff)} 되돌림"
+                                            else -> "기록을 고쳤어요"
+                                        } + if (after.streak != before.streak) " · 연속 ${after.streak}일" else "",
+                                    )
+                                }
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                        )
+                    }
+                }
+            }
+        }
+        if (log.known && log.items.isNotEmpty() && day < s.today && !s.canEditPast(day)) {
+            Text("기록은 어제부터 ${PAST_EDIT_DAYS}일 전까지만 고칠 수 있어요", style = body(11.5.sp, color = C.faint), modifier = Modifier.padding(top = 8.dp))
         }
     }
 }
